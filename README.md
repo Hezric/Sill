@@ -9,26 +9,30 @@
   <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
 
-Small Android apps written in pure Java often face an awkward choice: pull in
-Jetpack Compose, Material 3, and a heavy Gradle stack just to draw a settings
-screen, or copy-paste XML layouts, import validation, and Shizuku glue across
-every repository until they drift apart.
+Sill is a small Java source library for Android 12 and later. It gives native
+settings apps one calm, consistent foundation—without pulling in a heavy UI
+framework or duplicating validation and system glue across repositories.
 
-Sill sits quietly underneath instead. It is a small Java source library for
-Android 12 and later. On a phone or unfolded screen, one centered column keeps
-controls in reading order, breathes more at the edges, and follows the system
-theme. One application-owned allowlist checks both file-picker restores and
-managed imports before anything is replaced. The UI stands on its own; Shizuku
-support stays optional.
+## Core modules
 
-| | Sill | Compose / AndroidX stack | Copy-paste per repo |
-| --- | :---: | :---: | :---: |
-| Pure Java + Android SDK only | ✓ | ✗ | ✓ |
-| Shared across apps without drift | ✓ | ✓ | ✗ |
-| One allowlist for file & managed imports | ✓ | ✗ | ✗ |
-| Adaptive light/dark & foldable column | ✓ | ✓ | ✗ |
-| Optional Shizuku glue, zero perms by default | ✓ | ✗ | ✗ |
-| Rich multi-screen design system | ✗ | ✓ | ✗ |
+An app pins Sill as a source submodule and includes only the layers it needs:
+
+```mermaid
+flowchart LR
+  App["Your Android app · allowlist & state"] --> UI["Native UI · foldable single column"]
+  App --> Codec["JsonCodec · strict org.json rules"]
+  SAF["File picker (SAF)"] --> Codec
+  Dump["Managed broadcast (DUMP)"] --> Codec
+  App -. "optional" .-> Shizuku["ShizukuAccess · shell UID 2000"]
+```
+
+| Module | What it provides | What it brings to your app |
+| --- | --- | --- |
+| Native UI (`NativeComponents`, `res/`) | Centered single-column shell (`sill_shell` / `sill_column`) and `sill_*` drawables | Keeps controls in reading order from narrow phones to unfolded screens, breathes more at the edges, and follows the system light/dark palette |
+| Settings codec (`JsonCodec`, `Settings`) | Strict compact `org.json` encoder/decoder with an application-owned allowlist | Rejects unknown keys, invalid ranges, and malformed input before replacing state; failed imports leave previous settings intact |
+| Transports (`SafTransfer`, `ConfigBroadcast`) | File-picker restore/export (SAF) and optional `DUMP`-gated managed broadcast | Both user-picked files and managed imports pass the exact same allowlist check, with atomic replacement and no storage permissions |
+| Optional Shizuku bridge (`ShizukuAccess`) | Typed lifecycle adapter for shell UID `2000` | Opt-in only—apps that don't need Shizuku omit it completely and carry zero extra permissions |
+| Shared gates (`tools/product_policy.py`, `check.py`) | Offline checks for `org.json` usage, build metadata, device timezone, and shared `sill_*` resources | Keeps sibling apps aligned on the same contracts and prevents copied resources from drifting |
 
 ## Install
 
