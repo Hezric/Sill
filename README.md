@@ -1,46 +1,60 @@
-<h1 align="center">🪟 Sill</h1>
-<p align="center">A familiar place for settings, even as the screen unfolds.</p>
-<p align="center">
-  <a href="https://github.com/Hezric/Sill/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Hezric/Sill/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Hezric/Sill/releases/latest"><img alt="Source ZIP" src="https://img.shields.io/badge/source-GitHub-blue"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a><br>
-  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a>
-</p>
+<div align="center">
+  <h1>🪟 Sill</h1>
+  <p>A quiet native sill for Android settings—steady as the screen unfolds.</p>
+  <p>
+    <a href="https://github.com/Hezric/Sill/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Hezric/Sill/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+    <a href="https://github.com/Hezric/Sill/releases/latest"><img alt="Source ZIP" src="https://img.shields.io/badge/source-GitHub-blue"></a>
+    <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  </p>
+  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
+</div>
 
-Sill is a Java source library for Android settings screens. When a phone
-unfolds, the controls stay in reading order. The page gains space at the
-edges and follows the system theme.
+Small Android apps written in pure Java often face an awkward choice: pull in
+Jetpack Compose, Material 3, and a heavy Gradle stack just to draw a settings
+screen, or copy-paste XML layouts, import validation, and Shizuku glue across
+every repository until they drift apart.
 
-An app can offer both a file picker and a managed import without maintaining
-two sets of validation rules. The app defines which settings may travel.
-Sill checks both routes against that list before replacing anything.
-The UI works on its own, and Shizuku support is optional.
+Sill sits quietly underneath instead. It is a small Java source library for
+Android 12 and later. On a phone or unfolded screen, one centered column keeps
+controls in reading order, breathes more at the edges, and follows the system
+theme. One application-owned allowlist checks both file-picker restores and
+managed imports before anything is replaced. The UI stands on its own; Shizuku
+support stays optional.
+
+| | Sill | Compose / AndroidX stack | Copy-paste per repo |
+| --- | :---: | :---: | :---: |
+| Pure Java + Android SDK only | ✓ | ✗ | ✓ |
+| Shared across apps without drift | ✓ | ✓ | ✗ |
+| One allowlist for file & managed imports | ✓ | ✗ | ✗ |
+| Adaptive light/dark & foldable column | ✓ | ✓ | ✗ |
+| Optional Shizuku glue, zero perms by default | ✓ | ✗ | ✗ |
+| Rich multi-screen design system | ✗ | ✓ | ✗ |
 
 ## Install
 
-Pin the [latest release](https://github.com/Hezric/Sill/releases/latest) as a submodule at `vendor/sill`. Follow the
-[build contract](docs/features/contracts.md#l4--build) to compile the resources
+Pin the [latest release](https://github.com/Hezric/Sill/releases/latest) as a
+submodule at `vendor/sill`. Follow the
+[build contract](docs/features/contracts.md#l4--build) to compile its resources
 and selected Java sources into an Android 12 or later app.
 
 ## Use with an agent
 
+Give your coding agent this prompt.
+
 ```text
-Pin https://github.com/Hezric/Sill to a verified commit. Integrate its resources and interfaces using the build contract, keep the MIT notice and run offline checks and the host build. Leave additional permissions disabled.
+Pin https://github.com/Hezric/Sill to a verified commit. Integrate its resources and interfaces using the build contract, keep the MIT notice, and run offline checks and the host build. Leave additional permissions disabled.
 ```
 
-## Use
+## Verify
 
-Choose spacing and color roles from the [design guide](DESIGN.md).
-Read the [interface contract](docs/features/contracts.md) for settings and
-permission boundaries. For offline verification use Python 3.11+, JDK 17,
-Android SDK 35 and build tools 35.0.1. Set `JAVA_HOME` and `ANDROID_HOME`
-and point `SILL_ORG_JSON_JAR` at the [JVM test jar](https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar).
-The checks verify its SHA-256 offline. Keep exported JSON compact and unchanged.
-Indentation or a final newline will invalidate the document.
-
-Run these commands at the repository root.
+Run these commands from the repository root once your local toolchain is set up.
 
 ```sh
 python -B tools/test_product_policy.py
 python -B check.py
 ```
+
+## Go deeper
+
+- [Design guide](DESIGN.md) — layout tokens, reading order, color roles, and accessibility rules.
+- [Interface & build contract](docs/features/contracts.md) — view APIs, [settings format and validation](docs/features/contracts.md#l3--settings), optional transports, and [SDK / offline check setup](docs/features/contracts.md#l4--build).
