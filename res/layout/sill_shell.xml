@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sill_shell"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/sill_page"
+    android:clipToPadding="false"
+    android:fillViewport="true">
+    <LinearLayout
+        android:id="@+id/sill_column"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/sill_gutter"
+        android:paddingTop="@dimen/sill_top"
+        android:paddingEnd="@dimen/sill_gutter"
+        android:paddingBottom="@dimen/sill_space" />
+</ScrollView>

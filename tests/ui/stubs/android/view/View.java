@@ -1,0 +1,146 @@
+package android.view;
+
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+
+public class View {
+    public static final int IMPORTANT_FOR_ACCESSIBILITY_YES = 1;
+
+    public interface OnApplyWindowInsetsListener {
+        WindowInsets onApplyWindowInsets(View view, WindowInsets insets);
+    }
+
+    public final Context context;
+    public int id;
+    public int paddingLeft;
+    public int paddingTop;
+    public int paddingRight;
+    public int paddingBottom;
+    public int paddingStart;
+    public int paddingEnd;
+    public int backgroundResource;
+    public Drawable backgroundDrawable;
+    public boolean clickable;
+    public boolean longClickable;
+    public boolean focusable;
+    public boolean focusableInTouchMode;
+    public boolean selected;
+    public int importantForAccessibility;
+    public CharSequence contentDescription;
+    public OnApplyWindowInsetsListener insetsListener;
+    public ViewGroup parent;
+    public int attachCount;
+    public ViewGroup.LayoutParams layoutParams;
+
+    public View(Context context) {
+        this.context = context;
+    }
+
+    public Context getContext() {
+        return context;
+    }
+
+    public void setId(int id) {
+        this.id = id;
+    }
+
+    public int getId() {
+        return id;
+    }
+
+    public int getPaddingLeft() {
+        return paddingLeft;
+    }
+
+    public int getPaddingTop() {
+        return paddingTop;
+    }
+
+    public int getPaddingRight() {
+        return paddingRight;
+    }
+
+    public int getPaddingBottom() {
+        return paddingBottom;
+    }
+
+    public void setPadding(int left, int top, int right, int bottom) {
+        paddingLeft = left;
+        paddingTop = top;
+        paddingRight = right;
+        paddingBottom = bottom;
+    }
+
+    public void setPaddingRelative(int start, int top, int end, int bottom) {
+        paddingStart = start;
+        paddingEnd = end;
+        paddingLeft = start;
+        paddingTop = top;
+        paddingRight = end;
+        paddingBottom = bottom;
+    }
+
+    public void setBackgroundResource(int resource) {
+        backgroundResource = resource;
+        backgroundDrawable = null;
+    }
+
+    public void setBackground(Drawable drawable) {
+        backgroundDrawable = drawable;
+        backgroundResource = 0;
+    }
+
+    public void setClickable(boolean clickable) {
+        this.clickable = clickable;
+    }
+
+    public void setLongClickable(boolean longClickable) {
+        this.longClickable = longClickable;
+    }
+
+    public void setFocusable(boolean focusable) {
+        this.focusable = focusable;
+    }
+
+    public void setFocusableInTouchMode(boolean focusable) {
+        this.focusableInTouchMode = focusable;
+    }
+
+    public void setSelected(boolean selected) {
+        this.selected = selected;
+    }
+
+    public void setImportantForAccessibility(int mode) {
+        importantForAccessibility = mode;
+    }
+
+    public void setContentDescription(CharSequence description) {
+        contentDescription = description;
+    }
+
+    public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener listener) {
+        insetsListener = listener;
+    }
+
+    public WindowInsets dispatchApplyWindowInsets(WindowInsets insets) {
+        if (insetsListener != null) {
+            return insetsListener.onApplyWindowInsets(this, insets);
+        }
+        return insets;
+    }
+
+    public View findViewById(int id) {
+        if (this.id == id) {
+            return this;
+        }
+        if (this instanceof ViewGroup) {
+            for (View child : ((ViewGroup) this).children) {
+                View found = child.findViewById(id);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+}
