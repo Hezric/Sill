@@ -17,6 +17,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -185,6 +187,11 @@ public abstract class ConfigBroadcast extends BroadcastReceiver {
                     return 2;
                 }
                 writeDurably(staged, document);
+                PosixFileAttributeView permissions = Files.getFileAttributeView(
+                        staged, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+                if (permissions != null) {
+                    permissions.setPermissions(PosixFilePermissions.fromString("rw-r-----"));
+                }
                 if (inspect(target) < 0) {
                     return 1;
                 }

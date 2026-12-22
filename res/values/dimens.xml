@@ -6,4 +6,12 @@
     <dimen name="sill_status_radius">8dp</dimen>
     <dimen name="sill_target">48dp</dimen>
     <dimen name="sill_space">16dp</dimen>
+    <dimen name="sill_card_padding">20dp</dimen>
+    <dimen name="sill_group_gap">4dp</dimen>
+    <dimen name="sill_dot">6dp</dimen>
+    <dimen name="sill_action_min">88dp</dimen>
+    <dimen name="sill_action_padding">24dp</dimen>
+    <dimen name="sill_action_gap">8dp</dimen>
+    <dimen name="sill_heading_top">24dp</dimen>
+    <dimen name="sill_heading_bottom">8dp</dimen>
 </resources>

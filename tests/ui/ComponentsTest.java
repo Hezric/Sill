@@ -30,6 +30,7 @@ public final class ComponentsTest {
         checkCard();
         checkStatus();
         checkAction();
+        checkGroup();
         checkLink();
         System.out.println("NativeComponents checks passed (" + checks + " assertions)");
     }
@@ -45,7 +46,15 @@ public final class ComponentsTest {
         Context context = new Context();
         context.resources.dimensions.put(R.dimen.sill_space, 16);
         context.resources.dimensions.put(R.dimen.sill_target, 48);
-        context.colors.put(R.color.sill_ink, 0xFF101010);
+        context.resources.dimensions.put(R.dimen.sill_card_padding, 20);
+        context.resources.dimensions.put(R.dimen.sill_group_gap, 4);
+        context.resources.dimensions.put(R.dimen.sill_dot, 6);
+        context.resources.dimensions.put(R.dimen.sill_action_min, 88);
+        context.resources.dimensions.put(R.dimen.sill_action_padding, 24);
+        context.resources.dimensions.put(R.dimen.sill_action_gap, 8);
+        context.resources.dimensions.put(R.dimen.sill_heading_top, 24);
+        context.resources.dimensions.put(R.dimen.sill_heading_bottom, 8);
+        context.colors.put(R.color.sill_ink_variant, 0xFF101010);
         context.colors.put(R.color.sill_primary, 0xFF202020);
         context.colors.put(R.color.sill_outline, 0xFF303030);
         return context;
@@ -150,16 +159,16 @@ public final class ComponentsTest {
         check(((LinearLayout) card).orientation == LinearLayout.VERTICAL, "card is vertical");
         check(card.getContext() == context, "card uses parent themed context");
         check(card.backgroundResource == R.drawable.sill_card, "card uses sill_card drawable");
-        check(card.paddingStart == 16 && card.paddingEnd == 16
-                && card.paddingTop == 16 && card.paddingBottom == 16,
-                "card padding uses sill_space");
+        check(card.paddingStart == 20 && card.paddingEnd == 20
+                && card.paddingTop == 20 && card.paddingBottom == 20,
+                "card uses dedicated padding");
         check(card.layoutParams instanceof LinearLayout.LayoutParams,
                 "card uses column layout params");
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) card.layoutParams;
         check(params.width == LinearLayout.LayoutParams.MATCH_PARENT
                 && params.height == LinearLayout.LayoutParams.WRAP_CONTENT,
                 "card fills the column width");
-        check(params.bottomMargin == 16, "space between cards uses sill_space");
+        check(params.bottomMargin == 4, "grouped cards have a small gap");
 
         ViewGroup second = components.card(column);
         check(column.children.size() == 2 && second != card && column.children.get(1) == second,
@@ -180,8 +189,8 @@ public final class ComponentsTest {
         TextView status = components.status(card, "Offline", false);
         checkAttached(card, before, status, "status");
         check("Offline".equals(status.text.toString()), "status keeps the caller label");
-        check(status.textColor == context.colors.get(R.color.sill_ink),
-                "status text uses sill_ink");
+        check(status.textSize == 13 && status.textColor == context.colors.get(R.color.sill_ink_variant),
+                "status text uses sill_ink_variant");
         check(status.backgroundResource == R.drawable.sill_status,
                 "status uses the outlined sill_status background");
         check(status.typeface != null && status.typeface.style == Typeface.NORMAL
@@ -206,7 +215,7 @@ public final class ComponentsTest {
                 && status.compoundDrawablesRelative[2] == null
                 && status.compoundDrawablesRelative[3] == null,
                 "status dot is decorative and only at start");
-        check(status.compoundDrawablePadding == 8, "status dot gap uses half sill_space");
+        check(status.compoundDrawablePadding == 6, "status dot gap");
         check(status.layoutParams instanceof LinearLayout.LayoutParams,
                 "status uses card layout params");
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) status.layoutParams;
@@ -252,23 +261,62 @@ public final class ComponentsTest {
             check(button.textColorStateList != null && button.textColorStateList.resourceId
                     == (primary ? R.color.sill_primary_label : R.color.sill_tonal_label),
                     "action uses the matching label color state list");
-            check(button.minHeight == 48 && button.minWidth == 48,
+            check(button.minHeight == 48 && button.minWidth == 88,
                     "action preserves sill_target touch bounds");
-            check(button.paddingStart == 16 && button.paddingEnd == 16
+            check(button.paddingStart == 24 && button.paddingEnd == 24
                     && button.paddingTop == 0 && button.paddingBottom == 0,
-                    "action pill uses sill_space horizontal padding");
+                    "action pill padding");
             check(button.gravity == Gravity.CENTER, "action label is centered");
             check(button.layoutParams instanceof LinearLayout.LayoutParams,
                     "action uses card layout params");
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.layoutParams;
-            check(params.width == LinearLayout.LayoutParams.MATCH_PARENT
+            check(button.textSize == 14 && "sans-serif-medium".equals(button.typeface.family),
+                    "action typography");
+            check(params.width == LinearLayout.LayoutParams.WRAP_CONTENT && params.gravity == Gravity.END
                     && params.height == LinearLayout.LayoutParams.WRAP_CONTENT,
-                    "actions stack vertically and wrap long labels");
+                    "single action aligns to end");
             check(params.topMargin == 16, "action separates from previous content with sill_space");
 
             Button second = components.action(card, "Continue", primary);
             check(card.children.size() == 2 && second != button && card.children.get(1) == second,
                     "each action attaches a new view once");
+        }
+    }
+
+    private static void checkGroup() {
+        Context context = testContext();
+        Components components = new NativeComponents();
+        LinearLayout column = new LinearLayout(context);
+        TextView title = components.heading(column, "Storage");
+        checkAttached(column, 0, title, "heading");
+        LinearLayout.LayoutParams margins = (LinearLayout.LayoutParams) title.layoutParams;
+        check(title.heading && "Storage".equals(title.text) && title.textSize == 14
+                && "sans-serif-medium".equals(title.typeface.family)
+                && title.textColor == context.colors.get(R.color.sill_ink_variant), "heading label");
+        check(title.paddingStart == 20 && margins.topMargin == 24 && margins.bottomMargin == 8,
+                "heading aligns with card content");
+        ViewGroup card = components.card(column);
+        Button first = components.action(card, "Cancel", false);
+        Button last = components.action(card, "Save changes", true);
+        first.naturalWidth = 88;
+        last.naturalWidth = 150;
+        LinearLayout row = (LinearLayout) components.actions(card, first, last);
+        checkAttached(card, 0, row, "actions");
+        check(row.getChildAt(0) == first && row.getChildAt(1) == last && row.gravity == Gravity.END,
+                "actions preserve order and align to end");
+        for (int width : new int[] {246, 245, 400, 500}) {
+            context.resources.getConfiguration().fontScale = width == 400 ? 2f : 1f;
+            row.measure(View.MeasureSpec.EXACTLY | width, 0);
+            boolean stacked = width == 245 || width == 400;
+            check(row.orientation == (stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL),
+                    "stack on overflow or large fonts, restore on resize");
+            for (int i = 0; i < 2; i++) {
+                LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) row.getChildAt(i).layoutParams;
+                check(p.width == (stacked ? LinearLayout.LayoutParams.MATCH_PARENT
+                        : LinearLayout.LayoutParams.WRAP_CONTENT), "responsive action width");
+                check(p.leftMargin == (i == 1 && !stacked ? 8 : 0)
+                        && p.topMargin == (i == 1 && stacked ? 8 : 0), "gap only between buttons");
+            }
         }
     }
 

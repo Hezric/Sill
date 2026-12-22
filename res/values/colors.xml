@@ -7,4 +7,6 @@
     <color name="sill_tonal">@android:color/system_accent2_100</color>
     <color name="sill_on_tonal">@android:color/system_accent2_900</color>
     <color name="sill_outline">@android:color/system_neutral2_500</color>
+    <color name="sill_ink_variant">@android:color/system_neutral2_700</color>
+    <color name="sill_outline_variant">@android:color/system_neutral2_200</color>
 </resources>

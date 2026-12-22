@@ -778,7 +778,13 @@ public final class TransportChecks {
         check(JsonCodec.lastExportSettings == receiver.provided, "settings hook object used");
         check(JsonCodec.lastExportThread != Thread.currentThread(), "ran on worker thread");
         check(receiver.settingsCalls == 1, "settings hook called once");
-        byte[] written = Files.readAllBytes(dir.resolve("settings.json"));
+        Path output = dir.resolve("settings.json");
+        if (output.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            check(Files.getPosixFilePermissions(output).equals(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-r-----")),
+                    "managed export mode is 0640");
+        }
+        byte[] written = Files.readAllBytes(output);
         check(Arrays.equals(written, JsonCodec.exportBytes), "settings.json content");
         check(list(dir).equals(Arrays.asList("settings.json")), "only output file left");
     }

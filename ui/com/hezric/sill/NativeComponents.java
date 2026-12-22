@@ -38,17 +38,36 @@ public final class NativeComponents implements Components {
     }
 
     @Override
+    public TextView heading(ViewGroup column, CharSequence text) {
+        Context context = column.getContext();
+        Resources resources = context.getResources();
+        TextView heading = new TextView(context);
+        heading.setText(text);
+        heading.setAccessibilityHeading(true);
+        heading.setTextSize(14);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setTextColor(context.getColor(R.color.sill_ink_variant));
+        heading.setPaddingRelative(resources.getDimensionPixelSize(R.dimen.sill_card_padding), 0, 0, 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = resources.getDimensionPixelSize(R.dimen.sill_heading_top);
+        params.bottomMargin = resources.getDimensionPixelSize(R.dimen.sill_heading_bottom);
+        column.addView(heading, params);
+        return heading;
+    }
+
+    @Override
     public ViewGroup card(ViewGroup column) {
         Context context = column.getContext();
         Resources resources = context.getResources();
-        int space = resources.getDimensionPixelSize(R.dimen.sill_space);
+        int space = resources.getDimensionPixelSize(R.dimen.sill_card_padding);
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.sill_card);
         card.setPaddingRelative(space, space, space, space);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = space;
+        params.bottomMargin = resources.getDimensionPixelSize(R.dimen.sill_group_gap);
         column.addView(card, params);
         return card;
     }
@@ -60,7 +79,8 @@ public final class NativeComponents implements Components {
         int space = resources.getDimensionPixelSize(R.dimen.sill_space);
         TextView status = new TextView(context);
         status.setText(label);
-        status.setTextColor(context.getColor(R.color.sill_ink));
+        status.setTextSize(13);
+        status.setTextColor(context.getColor(R.color.sill_ink_variant));
         status.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
         status.setBackgroundResource(R.drawable.sill_status);
         Drawable dot = context.getDrawable(R.drawable.sill_dot);
@@ -68,7 +88,7 @@ public final class NativeComponents implements Components {
             dot = dot.mutate();
             dot.setTint(context.getColor(active ? R.color.sill_primary : R.color.sill_outline));
             status.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
-            status.setCompoundDrawablePadding(space / 2);
+            status.setCompoundDrawablePadding(resources.getDimensionPixelSize(R.dimen.sill_dot));
         }
         status.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         status.setClickable(false);
@@ -101,14 +121,58 @@ public final class NativeComponents implements Components {
                 primary ? R.color.sill_primary_label : R.color.sill_tonal_label);
         button.setTextColor(labelColors);
         button.setMinHeight(target);
-        button.setMinWidth(target);
-        button.setPaddingRelative(space, 0, space, 0);
+        button.setMinWidth(resources.getDimensionPixelSize(R.dimen.sill_action_min));
+        button.setTextSize(14);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        int padding = resources.getDimensionPixelSize(R.dimen.sill_action_padding);
+        button.setPaddingRelative(padding, 0, padding, 0);
         button.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.END;
         params.topMargin = space;
         card.addView(button, params);
         return button;
+    }
+
+    @Override
+    public ViewGroup actions(ViewGroup card, View... buttons) {
+        Resources resources = card.getContext().getResources();
+        int gap = resources.getDimensionPixelSize(R.dimen.sill_action_gap);
+        LinearLayout row = new LinearLayout(card.getContext()) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int needed = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    child.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+                    needed += child.getMeasuredWidth() + (i == 0 ? 0 : gap);
+                }
+                boolean stack = resources.getConfiguration().fontScale >= 2f
+                        || (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && needed > MeasureSpec.getSize(widthSpec));
+                setOrientation(stack ? VERTICAL : HORIZONTAL);
+                for (int i = 0; i < getChildCount(); i++) {
+                    LayoutParams params = (LayoutParams) getChildAt(i).getLayoutParams();
+                    params.width = stack ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT;
+                    params.setMarginStart(!stack && i > 0 ? gap : 0);
+                    params.resolveLayoutDirection(getLayoutDirection());
+                    params.topMargin = stack && i > 0 ? gap : 0;
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        row.setGravity(Gravity.END);
+        for (View button : buttons) {
+            card.removeView(button);
+            row.addView(button, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = resources.getDimensionPixelSize(R.dimen.sill_space);
+        card.addView(row, params);
+        return row;
     }
 
     @Override

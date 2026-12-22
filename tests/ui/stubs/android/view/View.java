@@ -10,6 +10,22 @@ public class View {
         WindowInsets onApplyWindowInsets(View view, WindowInsets insets);
     }
 
+    public static class MeasureSpec {
+        public static final int UNSPECIFIED = 0;
+        public static final int EXACTLY = 1 << 30;
+        public static int getMode(int spec) { return spec & (3 << 30); }
+        public static int getSize(int spec) { return spec & ~(3 << 30); }
+    }
+
+    public int getLayoutDirection() { return 0; }
+    public int naturalWidth;
+    public boolean heading;
+    public void setAccessibilityHeading(boolean value) { heading = value; }
+    public void measure(int width, int height) { onMeasure(width, height); }
+    protected void onMeasure(int width, int height) {}
+    public int getMeasuredWidth() { return naturalWidth; }
+    public ViewGroup.LayoutParams getLayoutParams() { return layoutParams; }
+
     public final Context context;
     public int id;
     public int paddingLeft;

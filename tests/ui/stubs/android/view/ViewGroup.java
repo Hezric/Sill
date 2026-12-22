@@ -24,6 +24,10 @@ public class ViewGroup extends View {
         children.add(child);
     }
 
+    public void removeView(View child) {
+        if (children.remove(child)) child.parent = null;
+    }
+
     public void addView(View child) {
         addView(child, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
     }
@@ -51,6 +55,12 @@ public class ViewGroup extends View {
     }
 
     public static class MarginLayoutParams extends LayoutParams {
+        public void resolveLayoutDirection(int direction) {
+            leftMargin = direction == 0 ? startMargin : 0;
+            rightMargin = direction == 0 ? 0 : startMargin;
+        }
+        public int startMargin;
+        public void setMarginStart(int margin) { startMargin = margin; }
         public int leftMargin;
         public int rightMargin;
         public int topMargin;
