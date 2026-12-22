@@ -8,6 +8,8 @@ import android.view.View;
 
 public class TextView extends View {
     public CharSequence text;
+    public float textSize;
+    public void setTextSize(float size) { textSize = size; }
     public int textColor;
     public ColorStateList textColorStateList;
     public Typeface typeface;

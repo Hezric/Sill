@@ -4,11 +4,11 @@
     <solid android:color="@android:color/transparent" />
     <stroke
         android:width="1dp"
-        android:color="@color/sill_outline" />
+        android:color="@color/sill_outline_variant" />
     <corners android:radius="@dimen/sill_status_radius" />
     <padding
-        android:left="12dp"
+        android:left="10dp"
         android:top="4dp"
-        android:right="12dp"
+        android:right="10dp"
         android:bottom="4dp" />
 </shape>

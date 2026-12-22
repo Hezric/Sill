@@ -1,4 +1,4 @@
-# v0.1.0 source contract
+# v0.1.1 source contract
 
 This revision supplies the native components, settings codec and optional transports.
 The sample manifest exists only for link tests. No permission or receiver is
@@ -18,6 +18,14 @@ On the UI thread each method attaches exactly once and returns the new view
 (shell returns its column). Inflate the shell once per screen. Create children
 directly with the parent's themed context. The caller supplies localized labels,
 actions and state. Never retain an Activity in a static field.
+
+Call heading(column, text) before the first card of a group. For a row of
+buttons, pass distinct views from action(card, label, primary) to
+actions(card, buttons...) on that same card. It moves them into the returned
+container in argument order. Buttons fill the width in a vertical stack at
+200% font scale or when their natural widths and gaps exceed the available
+width. Re-measurement restores the row when space permits. Custom Components
+implementations must supply both new methods.
 
 ## L3 · Settings
 
@@ -74,7 +82,10 @@ or <applicationId>.config.IMPORT. Implement protected Settings settings(Context)
 Use JsonCodec with fixed settings.json (out) and import.json (in) directly in
 getExternalFilesDir(null). Reject unavailable storage, links and nonregular
 files. Never accept paths, commands or settings in intents. Stage exports
-atomically. Consume input once by moving to a unique processing name
+atomically. After writing and before the atomic rename, set the temporary
+file to mode 0640 on POSIX providers so the storage group can read it via
+adb pull. Keep the provider default when no POSIX view exists. A permission
+write failure aborts publication. Consume input once by moving to a unique processing name
 on the same filesystem and clean it in finally. A stale output is invalid
 unless this invocation succeeds. Use goAsync with bounded worker execution,
 finish in finally, return result code 0 on success, 1 for invalid requests

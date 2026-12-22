@@ -4,6 +4,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Resources {
+    private final Configuration configuration = new Configuration();
+    public Configuration getConfiguration() { return configuration; }
+
     public final Map<Integer, Integer> dimensions = new HashMap<>();
 
     public int getDimensionPixelSize(int id) {

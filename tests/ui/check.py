@@ -127,6 +127,25 @@ def check_shell_layout():
                       f"avoid fixed {attr_name} on adaptive shell: {value}")
 
 
+def check_tokens():
+    def values(folder, file):
+        return {el.attrib["name"]: el.text for el in ET.parse(ROOT / "res" / folder / file).getroot()}
+
+    for folder, ink, outline in (("values", 700, 200), ("values-night", 200, 700)):
+        colors = values(folder, "colors.xml")
+        for role, tone in (("ink_variant", ink), ("outline_variant", outline)):
+            check(colors[f"sill_{role}"] == f"@android:color/system_neutral2_{tone}", f"{folder} {role}")
+    night = values("values-night", "colors.xml")
+    for role, tone in (("page", 1000), ("card", 900), ("ink", 100)):
+        check(night[f"sill_{role}"] == f"@android:color/system_neutral1_{tone}", f"night {role}")
+    dims = values("values", "dimens.xml")
+    for role, dp in (("card_padding", 20), ("group_gap", 4), ("dot", 6), ("target", 48),
+                     ("action_min", 88), ("action_padding", 24), ("action_gap", 8),
+                     ("heading_top", 24), ("heading_bottom", 8)):
+        check(dims[f"sill_{role}"] == f"{dp}dp", role)
+    check(values("values-w600dp", "dimens.xml")["sill_card_padding"] == "24dp", "wide card")
+
+
 def check_drawables():
     directory = ROOT / "res" / "drawable"
 
@@ -147,21 +166,21 @@ def check_drawables():
           "sill_status is outlined rather than filled")
     stroke = child(status, "stroke")
     check(attr(stroke, "width") == "1dp", "sill_status has a thin outline")
-    check(attr(stroke, "color") == "@color/sill_outline", "status outline uses sill_outline")
+    check(attr(stroke, "color") == "@color/sill_outline_variant", "status outline uses sill_outline_variant")
     check(attr(child(status, "corners"), "radius") == "@dimen/sill_status_radius",
           "sill_status uses sill_status_radius")
     padding = child(status, "padding")
     for side in ("left", "top", "right", "bottom"):
-        check(re.fullmatch(r"\d+(?:\.\d+)?dp", attr(padding, side)) is not None,
+        check(attr(padding, side) == ("10dp" if side in ("left", "right") else "4dp"),
               f"sill_status has {side} padding")
 
     dot = ET.parse(directory / "sill_dot.xml").getroot()
     check(local(dot.tag) == "shape" and attr(dot, "shape") == "oval",
           "sill_dot is oval")
     size = child(dot, "size")
-    check(attr(size, "width") == "@dimen/sill_status_radius"
-          and attr(size, "height") == "@dimen/sill_status_radius",
-          "sill_dot uses the status radius token")
+    check(attr(size, "width") == "@dimen/sill_dot"
+          and attr(size, "height") == "@dimen/sill_dot",
+          "sill_dot uses its own diameter")
     check(attr(child(dot, "solid"), "color") == "@color/sill_primary",
           "sill_dot has a base tint")
 
@@ -181,8 +200,9 @@ def check_drawables():
             shape = child(item, "shape")
             check(local(shape.tag) == "shape" and attr(shape, "shape") == "rectangle",
                   f"{name} layer is a rectangle")
-            check(attr(child(shape, "corners"), "radius") == "@dimen/sill_target",
-                  f"{name} is a pill with sill_target radius")
+            check(attr(child(shape, "corners"), "radius") == "20dp",
+                  f"{name} has a 20dp radius")
+            check(attr(item, "top") == attr(item, "bottom") == "4dp", f"{name} insets")
         content_shape = child(contents[0], "shape")
         check(attr(child(content_shape, "solid"), "color") == f"@color/{name}_fill",
               f"{name} uses a disabled-aware fill state list")
@@ -238,6 +258,7 @@ def run(*args):
 def main():
     check_resource_names()
     check_shell_layout()
+    check_tokens()
     check_drawables()
     check_color_state_lists()
     tools = discover_tools()

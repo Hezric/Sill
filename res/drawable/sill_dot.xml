@@ -3,6 +3,6 @@
     android:shape="oval">
     <solid android:color="@color/sill_primary" />
     <size
-        android:width="@dimen/sill_status_radius"
-        android:height="@dimen/sill_status_radius" />
+        android:width="@dimen/sill_dot"
+        android:height="@dimen/sill_dot" />
 </shape>
