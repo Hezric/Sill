@@ -1,7 +1,44 @@
+from pathlib import Path
 from unittest import TestCase, main
 from unittest.mock import patch
 
 import product_policy as policy
+
+
+class SourcePolicy(TestCase):
+    def test_rejects_nonportable_sources(self):
+        for file, source, rule in [
+            ("app/Main.java", 'String VERSION_NAME = "1.2.3";', "version"),
+            ("app/Main.java", 'ZoneId.of("Asia/Shanghai")', "timezone"),
+            ("app/Main.java", 'TimeZone.getTimeZone("America/Los_Angeles")', "timezone"),
+            ("app/JsonParser.java", "class JsonParser { char next(){return text.charAt(i++);} }", "org.json"),
+            ("app/Main.java", "JSONObject parseObject(){return readValue(source.charAt(i));}", "org.json"),
+            ("app/src/main/res/layout-wide/sill_shell.xml", "<ScrollView/>", "shared"),
+            ("res/drawable/card.xml", Path("res/drawable/sill_card.xml").read_text(), "shared"),
+            ("res/values/colors.xml", '<resources><color name="sill_ink">#fff</color></resources>', "shared"),
+            ("build.py", 'tool = "javac.exe"', "portable"),
+            ("tests/ui/check.py", 'suffix = ".exe"', "portable"),
+            ("build.ps1", r"& C:\tools\java", "portable"),
+            ("build.gradle.kts", 'file("E:/Temp/out")', "portable"),
+            ("build.sh", 'cd /tmp/tool', "portable"),
+        ]:
+            with self.subTest(file=file, source=source), self.assertRaisesRegex(SystemExit, rule):
+                policy.check_source(Path(file), source, consumer=True)
+
+    def test_accepts_references_and_examples(self):
+        for file, source in [
+            ("app/Main.java", 'String example = "1.2.3"; // ZoneId.of("Asia/Shanghai")'),
+            ("app/Main.java", 'JSONObject parseObject(){return new JSONObject(text);}'),
+            ("app/Main.java", 'String s = "https://a.example"; /* class JsonParser { charAt(i); } */'),
+            ("app/Codec.java", "JSONObject parseObject(){return new JSONObject(text);} char key(){return k.charAt(0);}"),
+            ("src/test/java/Example.java", 'ZoneId.of("Asia/Shanghai")'),
+            ("res/layout/page.xml", '<View background="@drawable/sill_card"/>'),
+            ("build.py", '# run java.exe\nprint("https://example.com/tmp/test")'),
+            ("build.py", 'tool = os.environ["JAVA_HOME"] + "/bin/java"'),
+            ("vendor/sill/res/layout/sill_shell.xml", "<ScrollView/>"),
+        ]:
+            with self.subTest(file=file):
+                policy.check_source(Path(file), source, consumer=True)
 
 
 class BotPolicy(TestCase):

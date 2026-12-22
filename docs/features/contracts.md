@@ -1,6 +1,6 @@
 # v0.1.0 source contract
 
-This revision freezes interfaces and resource names. Implementations are pending.
+This revision supplies the native components, settings codec and optional transports.
 The sample manifest exists only for link tests. No permission or receiver is
 added to a consuming app implicitly.
 
@@ -108,4 +108,10 @@ Run [check.py](../../check.py) in the pinned checkout. Compile consumer fixtures
 and run consumer behavior checks before advancing the gitlink. The shared
 [policy](../../tools/product_policy.py) runs from each product root. Keep local
 product rules in the app and verify bot provenance with the policy tests.
+Run `python -B vendor/sill/tools/product_policy.py --sources` from the consumer
+root to check production sources, build scripts and shared resource ownership
+without imposing Sill's documentation checks. Use the platform JSON parser,
+build metadata, the device time zone and portable tool paths. The source check
+flags recognizable character scanners in JSON readers, version literals,
+fixed region IDs and copied Sill resources. Review other parsing logic manually.
 Review token changes on both window sizes before propagating a new pin.

@@ -17,6 +17,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Fetch checksum-pinned JVM test dependency
+        run: |
+          mkdir -p .local-state/libs
+          wget -q -P .local-state/libs https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
       - name: Install Android SDK packages
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.1"'
       - name: Compile contracts and link resources

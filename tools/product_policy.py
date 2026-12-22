@@ -5,11 +5,14 @@
 """Run from the product root. Successful --release writes only the publishable body."""
 
 import argparse
+import io
 import json
+import tokenize
 import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -264,6 +267,71 @@ def documents(root, package, private):
     )
 
 
+SILL = Path(__file__).resolve().parents[1]
+QUOTED = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+BUILD = {".py", ".ps1", ".sh", ".bat", ".cmd", ".gradle", ".kts", ".js", ".mjs", ".ts"}
+
+
+def check_source(path, text, *, consumer):
+    if path.is_relative_to("vendor/sill"):
+        return
+    if path.suffix == ".xml":
+        if not consumer or "res" not in path.parts:
+            return
+        kind = path.parent.name.split("-")[0]
+        if kind not in {"layout", "drawable", "color", "values"}:
+            return
+        root = ET.fromstring(text)
+        if kind == "values":
+            copied = any(child.get("name", "").startswith("sill_") for child in root)
+        else:
+            copied = path.stem.startswith("sill_") or any(
+                ET.canonicalize(text, strip_text=True) ==
+                ET.canonicalize(from_file=original, strip_text=True)
+                for original in (SILL / "res" / kind).glob("sill_*.xml")
+            )
+        require(not copied, "use shared Sill resources", path)
+        return
+
+    java = path.suffix in {".java", ".kt"}
+    if not java and path.suffix not in BUILD:
+        return
+    if java and ({"test", "tests", "androidTest", "testFixtures"} & set(path.parts)
+                 or path.stem.endswith("Test")):
+        return
+    if path.suffix == ".py" and (path.name.startswith("test_") or path.resolve() == Path(__file__).resolve()):
+        return
+    comments = r"#[^\n]*" if path.suffix in {".py", ".ps1", ".sh"} else r"//[^\n]*|/\*.*?\*/"
+    code = re.sub(f"({QUOTED})|{comments}", lambda m: m[1] or " ", text, flags=re.S)
+    if path.suffix == ".py":
+        code = tokenize.untokenize(t for t in tokenize.generate_tokens(io.StringIO(text).readline)
+                                   if t.type != tokenize.COMMENT)
+    fixed_zone = r'\b(?:ZoneId\.of|TimeZone\.getTimeZone|ZoneInfo)\s*\(\s*["\x27](?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/[\w+/-]+["\x27]'
+    require(not re.search(fixed_zone, code), "use the device timezone", path)
+    if java:
+        version = r'(?i)\b(?:\w+_)?version(?:_?name)?\s*=\s*"v?\d+\.\d+\.\d+[-+\w.]*"'
+        require(not re.search(version, code), "read the build version", path)
+        bare = re.sub(QUOTED, " ", code)
+        parser = r"(?i)\b(?:class\s+\w*json(?:parser|reader|tokener|lexer)\b|(?:parse|read)(?:Json\w*|Object|Array|Value)\s*\([^{};]*\))\s*\{"
+        scanner = r"\.\s*(?:charAt|toCharArray|codePointAt)\s*\("
+        manual = any(re.search(scanner, bare[m.end():].partition("}")[0])
+                     for m in re.finditer(parser, bare))
+        require(not manual,
+                "use org.json for parsing", path)
+    else:
+        local = r"(?i)(?<![\w/])(?:[a-z]:[\\/]|/(?:var/)?tmp/|/Users/|/home/)|\.exe\b"
+        require(not re.search(local, code), "use portable tool names and temporary paths", path)
+
+
+def sources(root):
+    files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
+                                     "--exclude-standard"], cwd=root).decode().split("\0")
+    for name in filter(None, files):
+        path = Path(name)
+        if path.suffix in BUILD | {".java", ".kt", ".xml"} and (root / path).is_file():
+            check_source(path, (root / path).read_text(encoding="utf8"), consumer=root.resolve() != SILL)
+
+
 def notes(version):
     text = Path("CHANGELOG.md").read_text(encoding="utf8")
     sections = re.split(r"(?m)^## +", text)[1:]
@@ -298,6 +366,7 @@ if __name__ == "__main__":
     mode.add_argument("--message")
     mode.add_argument("--pr", action="store_true")
     mode.add_argument("--release")
+    mode.add_argument("--sources", action="store_true")
     mode.add_argument("--package", type=Path)
     parser.add_argument("--private", action="store_true")
     args = parser.parse_args()
@@ -309,4 +378,7 @@ if __name__ == "__main__":
     elif args.release:
         notes(args.release)
     else:
-        documents(args.package or Path.cwd(), bool(args.package), args.private)
+        if not args.package:
+            sources(Path.cwd())
+        if not args.sources:
+            documents(args.package or Path.cwd(), bool(args.package), args.private)
