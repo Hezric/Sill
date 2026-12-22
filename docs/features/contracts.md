@@ -1,4 +1,4 @@
-# v0.1.1 source contract
+# v0.2.0 source contract
 
 This revision supplies the native components, settings codec and optional transports.
 The sample manifest exists only for link tests. No permission or receiver is
@@ -9,7 +9,7 @@ added to a consuming app implicitly.
 [Design](../../DESIGN.md) owns the visual rules. All resource entries, IDs and
 filenames outside values use the sill_ prefix. The shell layout sill_shell
 contains a vertical sill_column. Drawable names are sill_card, sill_status,
-sill_dot, sill_primary and sill_tonal. Use the platform palette on API 31+.
+sill_dot, sill_primary and sill_tonal. Use the shared day and night palette on API 31+.
 
 ## L2 · Views
 
@@ -26,6 +26,40 @@ container in argument order. Buttons fill the width in a vertical stack at
 200% font scale or when their natural widths and gaps exceed the available
 width. Re-measurement restores the row when space permits. Custom Components
 implementations must supply both new methods.
+
+### Adaptive screens
+
+Use [AdaptiveScreen](../../ui/com/hezric/sill/AdaptiveScreen.java) in an
+Activity with an edge-to-edge root. Append children to its vertical slots.
+Use the simple shell above for a standalone list.
+
+```java
+AdaptiveScreen screen = new AdaptiveScreen(root, settingsTitle, closeLabel);
+Expressive.title(screen.stage, subject);
+Expressive.segments(screen.primary, modes, selectedIndex, this::selectMode);
+Expressive.stepper(screen.settings, countLabel, 1, 32, count, this::saveCount);
+settingsButton.setOnClickListener(v -> screen.openSettings());
+```
+
+Read isSplit() after layout. In wide mode openSettings() scrolls the panel.
+On Activity recreation restore app state and scroll offsets from saved state.
+Keep Dialog ownership with the screen. Removing it dismisses the sheet.
+
+[Expressive](../../ui/com/hezric/sill/Expressive.java) methods attach on
+the UI thread. Pass localized labels and unattached rows to items(). Add
+your own artwork inside the FrameLayout returned by petals(). Render badge()
+with the current label and success flag. Use backup() with import and export
+callbacks that launch the corresponding SAF requests.
+
+segments() reports a zero-based index. stepper() accepts an inclusive integer
+range with a positive span fitting in an int. Its SeekBar reports actual values
+in unit steps, including programmatic changes. Ticks appear for up to 64 steps.
+Invalid bounds and initial selections fail before attachment. toggle() reports
+changes after binding. access() returns effective enablement. Apply this result
+to the feature whenever binding, including after a confirmed grant or revocation.
+Pass null for an unset preference and save only explicit switch changes.
+The request callback initiates authorization. Rebind from the verified result.
+Rendering never requests permission or writes a preference.
 
 ## L3 · Settings
 

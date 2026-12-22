@@ -59,7 +59,7 @@ def check_resource_names():
             check(path.stem.startswith("sill_"),
                   f"non-values resource filename must use sill_ prefix: {path}")
         text = path.read_text(encoding="utf8")
-        check(not re.search(r"#[0-9a-fA-F]{3,8}\b", text),
+        check(path.name == "colors.xml" or not re.search(r"#[0-9a-fA-F]{3,8}\b", text),
               f"use palette roles instead of literal colors: {path}")
     layout_dir = res / "layout"
     check({p.stem for p in layout_dir.glob("*.xml")} == {"sill_shell"},
@@ -131,13 +131,12 @@ def check_tokens():
     def values(folder, file):
         return {el.attrib["name"]: el.text for el in ET.parse(ROOT / "res" / folder / file).getroot()}
 
-    for folder, ink, outline in (("values", 700, 200), ("values-night", 200, 700)):
+    for folder, page, card, ink, accent in (
+            ("values", "#FFFBFA", "#F2EFF6", "#201F2C", "#594AA4"),
+            ("values-night", "#000000", "#19181F", "#F3F0FB", "#C7BBFF")):
         colors = values(folder, "colors.xml")
-        for role, tone in (("ink_variant", ink), ("outline_variant", outline)):
-            check(colors[f"sill_{role}"] == f"@android:color/system_neutral2_{tone}", f"{folder} {role}")
-    night = values("values-night", "colors.xml")
-    for role, tone in (("page", 1000), ("card", 900), ("ink", 100)):
-        check(night[f"sill_{role}"] == f"@android:color/system_neutral1_{tone}", f"night {role}")
+        for role, color in (("page", page), ("card", card), ("ink", ink), ("primary", accent)):
+            check(colors[f"sill_{role}"] == color, f"{folder} {role}")
     dims = values("values", "dimens.xml")
     for role, dp in (("card_padding", 20), ("group_gap", 4), ("dot", 6), ("target", 48),
                      ("action_min", 88), ("action_padding", 24), ("action_gap", 8),
@@ -302,7 +301,9 @@ def main():
         test_classes.mkdir()
         run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
             "-cp", os.pathsep.join([str(classes), str(stubs)]),
-            "-d", test_classes, ROOT / "tests" / "ui" / "ComponentsTest.java")
+            "-d", test_classes, *(ROOT / "tests" / "ui").glob("*Test.java"))
+        run(tools["java"], "-ea", "-cp", os.pathsep.join([str(test_classes), str(classes)]),
+            "com.hezric.sill.ControlTest")
         run(tools["java"],
             "-cp", os.pathsep.join([str(test_classes), str(classes), str(stubs)]),
             "ComponentsTest")

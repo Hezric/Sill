@@ -19,7 +19,7 @@ An app pins Sill as a source submodule and includes only the layers it needs:
 
 ```mermaid
 flowchart LR
-  App["Your Android app · allowlist & state"] --> UI["Native UI · foldable single column"]
+  App["Your Android app · allowlist & state"] --> UI["Native UI · adaptive stage and controls"]
   App --> Codec["JsonCodec · strict org.json rules"]
   SAF["File picker (SAF)"] --> Codec
   Dump["Managed broadcast (DUMP)"] --> Codec
@@ -28,7 +28,7 @@ flowchart LR
 
 | Module | What it provides | What it brings to your app |
 | --- | --- | --- |
-| Native UI (`NativeComponents`, `res/`) | Centered single-column shell (`sill_shell` / `sill_column`) and `sill_*` drawables | Keeps controls in reading order from narrow phones to unfolded screens, breathes more at the edges, and follows the system light/dark palette |
+| Native UI (`AdaptiveScreen`, `Expressive`, `NativeComponents`) | A stage, quick controls and a settings sheet that opens into a second pane | Keep the preview in view while choosing a mode, adjusting a stepped value or managing access |
 | Settings codec (`JsonCodec`, `Settings`) | Strict compact `org.json` encoder/decoder with an application-owned allowlist | Rejects unknown keys, invalid ranges, and malformed input before replacing state; failed imports leave previous settings intact |
 | Transports (`SafTransfer`, `ConfigBroadcast`) | File-picker restore/export (SAF) and optional `DUMP`-gated managed broadcast | Both user-picked files and managed imports pass the exact same allowlist check, with atomic replacement and no storage permissions |
 | Optional Shizuku bridge (`ShizukuAccess`) | Typed lifecycle adapter for shell UID `2000` | Opt-in only—apps that don't need Shizuku omit it completely and carry zero extra permissions |

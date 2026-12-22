@@ -1,12 +1,13 @@
 <resources>
-    <color name="sill_page">@android:color/system_neutral1_50</color>
-    <color name="sill_card">@android:color/system_neutral1_10</color>
-    <color name="sill_ink">@android:color/system_neutral1_900</color>
-    <color name="sill_primary">@android:color/system_accent1_600</color>
-    <color name="sill_on_primary">@android:color/system_accent1_0</color>
-    <color name="sill_tonal">@android:color/system_accent2_100</color>
-    <color name="sill_on_tonal">@android:color/system_accent2_900</color>
-    <color name="sill_outline">@android:color/system_neutral2_500</color>
-    <color name="sill_ink_variant">@android:color/system_neutral2_700</color>
-    <color name="sill_outline_variant">@android:color/system_neutral2_200</color>
+    <color name="sill_page">#FFFBFA</color>
+    <color name="sill_card">#F2EFF6</color>
+    <color name="sill_ink">#201F2C</color>
+    <color name="sill_primary">#594AA4</color>
+    <color name="sill_on_primary">#FFFFFF</color>
+    <color name="sill_tonal">#E4DFFF</color>
+    <color name="sill_on_tonal">#2B205D</color>
+    <color name="sill_outline">#797689</color>
+    <color name="sill_ink_variant">#626170</color>
+    <color name="sill_outline_variant">#DEDCE6</color>
+    <color name="sill_success">#416859</color>
 </resources>

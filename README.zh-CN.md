@@ -17,7 +17,7 @@ Sill 是一套面向 Android 12 及以上的纯 Java 原生源码库。它为小
 
 ```mermaid
 flowchart LR
-  App["你的 Android 应用 · 白名单与状态"] --> UI["原生界面 · 折叠屏单栏居中"]
+  App["你的 Android 应用 · 白名单与状态"] --> UI["原生界面 · 自适应舞台与控制面板"]
   App --> Codec["JsonCodec · org.json 严格校验"]
   SAF["文件选择 (SAF)"] --> Codec
   Dump["受管广播 (DUMP)"] --> Codec
@@ -26,7 +26,7 @@ flowchart LR
 
 | 组件 | 提供的零件 | 落到应用里的体验与能力 |
 | --- | --- | --- |
-| 原生界面（`NativeComponents`、`res/`） | 单栏居中容器（`sill_shell` / `sill_column`）与 `sill_*` 资源 | 从直板屏到展开态折叠屏保持同一阅读顺序，两侧随窗口舒展留白，色彩跟随系统深浅主题 |
+| 原生界面（`AdaptiveScreen`、`Expressive`、`NativeComponents`） | 主舞台、常用操作和底部抽屉，展开后设置常驻右栏 | 切换模式、逐格调节数值或管理授权时，仍能看见预览 |
 | 设置编解码（`JsonCodec`、`Settings`） | 基于 `org.json` 的紧凑格式校验与读写，由应用定义字段白名单 | 在替换旧状态前拦住未知字段、越界值与损坏文档；导入失败时原样保留已有设置 |
 | 导入导出通道（`SafTransfer`、`ConfigBroadcast`） | 用户文件选择器（SAF）与可选的 `DUMP` 权限受管广播 | 手动恢复与批量导入共用同一套白名单校验，原子替换、无需存储权限 |
 | 可选 Shizuku 桥（`ShizukuAccess`） | 仅接受 shell UID `2000` 的生命周期适配层 | 完全按需接入——不需要的应用可以直接省略，默认零额外权限 |

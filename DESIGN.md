@@ -1,33 +1,55 @@
-# A single column on both screens
+# A stage that unfolds
 
-Use the current window width in dp. On a Fold 7, inspect cover (1080 × 2520)
-and inner (1968 × 2184) in both light and dark themes. These are test surfaces.
-Never select layouts by device name or pixel dimensions.
+Sill interprets Material 3 Expressive with Android 12 platform Views. Let the
+subject occupy the screen. Place the controls that change it within reach.
+Keep application artwork and permission policy in the host.
 
-A scrollable shell centers one vertical column, applies system bar insets once
-and uses [compact dimensions](res/values/dimens.xml) with [wide overrides](res/values-w600dp/dimens.xml).
-Keep the same reading order across a fold. Preserve edits and scroll state.
-Let long labels wrap and stack actions before they collide at 200% font size.
-Use start/end alignment, native focus order and localized text.
+## One reading order
 
-Material You roles live in [day](res/values/colors.xml) and [night](res/values-night/colors.xml).
-Use sill_ink for body text and sill_ink_variant for secondary text and group
-headings. Reserve sill_outline for icons and strokes. On the black night page,
-sill_card provides the surface contrast. Use heading() once per group, aligned
-with the card content. Keep adjacent cards sill_group_gap apart and leave the
-24dp gap above each heading and 8dp below it. Card padding grows from 20dp to
-24dp at 600dp window width.
+Use the available window width. Verify a Fold 7 cover at 360dp and the inner
+display at 680dp (also check 1080 × 2520 and 1968 × 2184 physical captures).
+At less than 600dp, place the stage above the primary controls. A named
+settings action opens the remaining controls in a rounded bottom sheet.
+Provide a close action and native Back dismissal. At 600dp and above, divide
+the window equally along the fold. Keep the stage on the left and primary
+controls followed by settings on the right. Inset system bars once. Keep
+touch targets away from the crease. Use the same views across live resizes
+and restore selection, disclosure and scroll position after recreation.
 
-A sill_status is a thin outlined tag with a decorative dot, regular-weight
-13sp text and no click, ripple or focus action. Use sill_outline_variant
-for its border and a 6dp dot with a 6dp gap. Put it beside or under the heading.
-Reserve trailing controls for actions. A filled sill_primary identifies the
-main action, sill_tonal a secondary action. Both are pills with pressed and
-disabled feedback. A single action aligns to the end. Group related actions
-with actions() in reading order. Keep 8dp between them. The 40dp pill sits
-inside a touch target at least 48dp high and grows with wrapped text.
-Use a text link for navigation. Preserve sill_target touch bounds and TalkBack names. Text must carry state independently of color.
+Let each pane scroll as a whole when necessary. Avoid nested clipped lists,
+pagination, editable numeric fields and engineering footers. Show two remembered
+items first, then a localized action with the total count and a collapse action.
+Keep backup at the end as one light row with import and export text actions.
 
-Expose a switch only for a persistent choice with a distinct user outcome.
-When a capability is missing, explain its consequence beside the affected
-action. Request access on that action. Keep unrelated controls usable.
+## Color, type and motion
+
+The [light](res/values/colors.xml) page is warm porcelain and the
+[dark](res/values-night/colors.xml) page is pure OLED black (#000000).
+Use ink for labels, ink_variant for explanations, card for quiet surfaces,
+tonal for a soft selected shape, primary with on_primary for strong selection
+and success for positive feedback. Reserve outline_variant for separators.
+Use a single scalloped tonal silhouette behind the host's central artwork.
+Keep detailed previews unobstructed. Give changes a short spring return
+and honor the platform animation scale.
+
+Use medium 25sp for the subject, medium 16sp for sections, 14sp for controls
+and 13sp for captions and segments. Use tabular figures (`tnum`, equivalent to
+`tabular-nums`) for changing numbers. Use [shared dimensions](res/values/dimens.xml)
+for rounded cards, 8dp outlined status tags and 48dp minimum touch targets.
+A read-only badge sits near its subject. Label the default state explicitly
+and show saved feedback only after persistence succeeds. Keep actions distinct
+from status, with a pill for the primary action and text for navigation.
+
+## Interaction and verification
+
+A grant action replaces the switch until permission is real. On first grant,
+enable the capability immediately. Preserve a later explicit opt-out. Revocation
+removes effective access. Keep unrelated controls usable. A switch represents
+a meaningful persistent choice. Let a segmented group expose a single selection.
+For bounded integers pair minus, value and plus with a stepped track. Disable
+the button at each limit. Never require a keyboard to change a number.
+
+Inspect both windows in both themes at normal and 200% text size. Check that
+long localized labels wrap, actions stack before colliding and every item
+remains reachable. Test keyboard, TalkBack, Back, denied grants and a fold
+mid-edit. Convey selection, values and outcomes independently of color.
