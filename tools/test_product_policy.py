@@ -11,6 +11,7 @@ class SourcePolicy(TestCase):
             ("app/Main.java", 'String VERSION_NAME = "1.2.3";', "version"),
             ("app/Main.java", 'ZoneId.of("Asia/Shanghai")', "timezone"),
             ("app/Main.java", 'TimeZone.getTimeZone("America/Los_Angeles")', "timezone"),
+            ("app/Main.java", "Object parseJson(){if(empty){return null;} return s.charAt(i);}", "org.json"),
             ("app/JsonParser.java", "class JsonParser { char next(){return text.charAt(i++);} }", "org.json"),
             ("app/Main.java", "JSONObject parseObject(){return readValue(source.charAt(i));}", "org.json"),
             ("app/src/main/res/layout-wide/sill_shell.xml", "<ScrollView/>", "shared"),

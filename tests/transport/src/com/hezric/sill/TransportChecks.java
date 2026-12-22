@@ -1268,7 +1268,7 @@ public final class TransportChecks {
         Shizuku.reset();
     }
 
-    private static void shizukuBindOnlyReady() {
+    private static void shizukuBindOnlyReady() throws Exception {
         Shizuku.reset();
         Context context = shizukuContext();
         ShizukuAccess access = newAccess(context, null);
@@ -1278,8 +1278,13 @@ public final class TransportChecks {
         Shizuku.binderAlive = true;
         Shizuku.uid = 2000;
         Shizuku.permission = 0;
+        Shizuku.UserServiceArgs missingSuffix = new Shizuku.UserServiceArgs(
+                new ComponentName(context, AppService.class));
+        expect(NullPointerException.class, () -> Shizuku.bindUserService(missingSuffix, first),
+                "Shizuku requires a process suffix");
         access.bind(AppService.class, 3, first);
         check(Shizuku.BINDS.size() == 1, "ready bind");
+        check("sill".equals(Shizuku.BINDS.get(0).args.processName), "fixed service process suffix");
         Shizuku.BindRecord record = Shizuku.BINDS.get(0);
         check(record.connection == first, "connection passed");
         check(record.args.componentName.getPackageName().equals(context.packageName),

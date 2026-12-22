@@ -373,6 +373,7 @@ public final class ShizukuAccess implements ShellAccess {
 
         static Object userServiceArgs(Context context, Class<?> service, int version) {
             return new Shizuku.UserServiceArgs(new ComponentName(context, service))
+                    .processNameSuffix("sill")
                     .daemon(false)
                     .version(version);
         }

@@ -23,6 +23,7 @@ public final class Shizuku {
         public boolean daemon;
         public int version;
         public String tag;
+        public String processName;
 
         public UserServiceArgs(ComponentName componentName) {
             this.componentName = componentName;
@@ -48,6 +49,7 @@ public final class Shizuku {
         }
 
         public UserServiceArgs processNameSuffix(String value) {
+            processName = value;
             return this;
         }
     }
@@ -183,6 +185,7 @@ public final class Shizuku {
 
     public static void bindUserService(UserServiceArgs args, ServiceConnection connection) {
         available();
+        java.util.Objects.requireNonNull(args.processName, "process name suffix must not be null");
         if (bindThrows) {
             throw new IllegalStateException("bind failed");
         }

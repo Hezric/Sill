@@ -272,6 +272,18 @@ QUOTED = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
 BUILD = {".py", ".ps1", ".sh", ".bat", ".cmd", ".gradle", ".kts", ".js", ".mjs", ".ts"}
 
 
+def java_body(code, start):
+    depth = 1
+    for i in range(start, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[start:i]
+    return code[start:]
+
+
 def check_source(path, text, *, consumer):
     if path.is_relative_to("vendor/sill"):
         return
@@ -314,7 +326,7 @@ def check_source(path, text, *, consumer):
         bare = re.sub(QUOTED, " ", code)
         parser = r"(?i)\b(?:class\s+\w*json(?:parser|reader|tokener|lexer)\b|(?:parse|read)(?:Json\w*|Object|Array|Value)\s*\([^{};]*\))\s*\{"
         scanner = r"\.\s*(?:charAt|toCharArray|codePointAt)\s*\("
-        manual = any(re.search(scanner, bare[m.end():].partition("}")[0])
+        manual = any(re.search(scanner, java_body(bare, m.end()))
                      for m in re.finditer(parser, bare))
         require(not manual,
                 "use org.json for parsing", path)
