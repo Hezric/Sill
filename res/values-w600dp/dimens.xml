@@ -1,0 +1,5 @@
+<resources>
+    <dimen name="sill_gutter">96dp</dimen>
+    <dimen name="sill_top">96dp</dimen>
+    <dimen name="sill_title">32sp</dimen>
+</resources>

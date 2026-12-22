@@ -1,0 +1,5 @@
+/.agent-state/
+/.local-state/
+/dist/
+__pycache__/
+*.class

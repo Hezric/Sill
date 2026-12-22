@@ -1,0 +1,111 @@
+# v0.1.0 source contract
+
+This revision freezes interfaces and resource names. Implementations are pending.
+The sample manifest exists only for link tests. No permission or receiver is
+added to a consuming app implicitly.
+
+## L1 · Resources
+
+[Design](../../DESIGN.md) owns the visual rules. All resource entries, IDs and
+filenames outside values use the sill_ prefix. The shell layout sill_shell
+contains a vertical sill_column. Drawable names are sill_card, sill_status,
+sill_dot, sill_primary and sill_tonal. Use the platform palette on API 31+.
+
+## L2 · Views
+
+NativeComponents implements [Components](../../api/com/hezric/sill/Components.java).
+On the UI thread each method attaches exactly once and returns the new view
+(shell returns its column). Inflate the shell once per screen. Create children
+directly with the parent's themed context. The caller supplies localized labels,
+actions and state. Never retain an Activity in a static field.
+
+## L3 · Settings
+
+JsonCodec implements [Codec](../../api/com/hezric/sill/Codec.java).
+The complete UTF-8 document is one object with exactly these keys.
+
+```json
+{"schemaVersion":1,"app":"org.example.clock","settings":{"enabled":true,"times":{"start":480,"end":1080}}}
+```
+
+[Settings](../../api/com/hezric/sill/Settings.java) supplies the application ID,
+positive integer schema version and exact recursive field allowlist. The example
+uses integer local minutes in [0,1439]. Consumers may define booleans, bounded
+integers, enum strings, bounded lists and nested objects with cross-field rules.
+Reject unknown or missing keys, nulls, coercion, fractional integers, invalid
+ranges, mismatched app or version, malformed UTF-8, trailing content and payloads
+outside 1..Codec.MAX_BYTES. Use Android org.json only. Android JSONTokener
+accepts lenient syntax and collapses duplicate names. Require compact canonical
+input equal to the parsed object's toString() UTF-8 bytes on Android, with no
+BOM or final newline. Generate exports the same way. Preserve insertion order
+on Android. JVM org.json may reorder keys, so test platform round trips on
+Android and use a test-only org.json jar for JVM semantic checks. Never ship
+a parser or a second JSON library. Enforce a maximum of eight object or array levels after parsing,
+handle parser stack exhaustion as invalid input and test adversarial depth.
+
+Serialize writers per store. Validate a detached full snapshot on both paths.
+Export only fields approved for disclosure. Exclude credentials, tokens, keys,
+location, grants, caches and inferred state. For user-authored per-device rules,
+allow only the documented matching key, with explicit format and count limits.
+Treat it as personal data and disclose its inclusion before export.
+After all checks call replace exactly once. The app commits one transaction
+(e.g. AtomicFile with finishWrite/failWrite and synchronized readers), then
+publishes new state. Any failure leaves the old state visible and durable.
+Never clear preferences before validating. Migrate old formats in the consumer.
+
+### Human transport
+
+SafTransfer(Codec, Settings) implements [Transfer](../../api/com/hezric/sill/Transfer.java).
+Use ACTION_CREATE_DOCUMENT (suggest settings.json) or ACTION_OPEN_DOCUMENT,
+CATEGORY_OPENABLE and application/json. Accept only the returned content URI
+for the pending request. Cancellation has no effect. Close streams on all
+paths, cap reads at MAX_BYTES + 1 and validate before opening output.
+Use a worker thread. Report provider failures including partial writes.
+Keep no persistent URI grant and request no storage permission.
+
+### Managed transport
+
+The app registers a concrete subclass of ConfigBroadcast (BroadcastReceiver)
+with android:exported="true" and android:permission="android.permission.DUMP".
+The permission gates senders including privileged system clients. Do not add
+a uses-permission for the receiver. Require explicit component, ordered delivery,
+no data, extras or ClipData and exact actions <applicationId>.config.EXPORT
+or <applicationId>.config.IMPORT. Implement protected Settings settings(Context).
+Use JsonCodec with fixed settings.json (out) and import.json (in) directly in
+getExternalFilesDir(null). Reject unavailable storage, links and nonregular
+files. Never accept paths, commands or settings in intents. Stage exports
+atomically. Consume input once by moving to a unique processing name
+on the same filesystem and clean it in finally. A stale output is invalid
+unless this invocation succeeds. Use goAsync with bounded worker execution,
+finish in finally, return result code 0 on success, 1 for invalid requests
+or documents and 2 for I/O failure. Emit no payload in logs or results.
+Verify a non-DUMP sender is denied before enabling this optional entry point.
+
+### Optional shell integration
+
+ShizukuAccess implements [ShellAccess](../../api/com/hezric/sill/ShellAccess.java).
+Only this optional adapter depends on Shizuku API and provider. The app adds
+its own provider and dedicated UserService. Observe sticky binder arrival,
+death and permission changes, notify a Runnable supplied at construction.
+Report READY only for a live, granted shell UID 2000. Reject root and unknown
+UIDs. Request permission only on user action. Bind a fixed app-owned service
+only while ready. On death invalidate connections. On close unbind, terminate
+owned services and remove listeners idempotently. Each service checks callers
+and exposes typed operations only. Never provide command execution or a generic
+Binder relay. Treat missing platform support as unavailable.
+
+## L4 · Build
+
+Pin a clean Git submodule at vendor/sill. Check the gitlink against HEAD in
+that directory and reject dirty trees. Compile api and selected source trees
+alongside the app with Java 11 or later. Compile res separately with aapt2
+compile --dir and pass both archives to one link without overlay precedence.
+Generate com.hezric.sill.R with --extra-packages com.hezric.sill when linking
+the host package. Reject name collisions before linking. Include classes in D8
+and keep the MIT notice. Never package the test manifest or JVM test jars.
+
+Run [check.py](../../check.py) in the pinned checkout. Compile consumer fixtures
+and run consumer behavior checks before advancing the gitlink. The shared
+[policy](../../tools/product_policy.py) runs from each product root. Keep local
+product rules in the app and verify bot provenance with the policy tests.
+Review token changes on both window sizes before propagating a new pin.
