@@ -9,7 +9,7 @@ added to a consuming app implicitly.
 [Design](../../DESIGN.md) owns the visual rules. All resource entries, IDs and
 filenames outside values use the sill_ prefix. The shell layout sill_shell
 contains a vertical sill_column. Drawable names are sill_card, sill_status,
-sill_dot, sill_primary and sill_tonal. Use the shared day and night palette on API 31+.
+sill_dot, sill_primary, sill_tonal, sill_settings and sill_close. Use the shared day and night palette on API 31+.
 
 ## L2 · Views
 
@@ -42,6 +42,10 @@ settingsButton.setOnClickListener(v -> screen.openSettings());
 ```
 
 Read isSplit() after layout. In wide mode openSettings() scrolls the panel.
+Activity-backed shells request the fastest same-resolution mode on attachment
+or resize. An absent display leaves the window unchanged. settingsAction()
+pairs a compact gear with a wide heading. openPanel() presents an independent
+scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp close glyph in a 36 dp circle with a 48 dp target.
 On Activity recreation restore app state and scroll offsets from saved state.
 Keep Dialog ownership with the screen. Removing it dismisses the sheet.
 
@@ -58,8 +62,9 @@ Invalid bounds and initial selections fail before attachment. toggle() reports
 changes after binding. access() returns effective enablement. Apply this result
 to the feature whenever binding, including after a confirmed grant or revocation.
 Pass null for an unset preference and save only explicit switch changes.
-The request callback initiates authorization. Rebind from the verified result.
+Use Expressive.action for a trailing text action with a 48dp minimum target. Without a grant, a text action initiates authorization through the request callback. Rebind from the verified result.
 Rendering never requests permission or writes a preference.
+Adaptive overlays occupy the trailing pane in split mode. Expressive.color resolves the optional BluePalette roles documented in DESIGN.md.
 
 ## L3 · Settings
 
@@ -148,6 +153,14 @@ compile --dir and pass both archives to one link without overlay precedence.
 Generate com.hezric.sill.R with --extra-packages com.hezric.sill when linking
 the host package. Reject name collisions before linking. Include classes in D8
 and keep the MIT notice. Never package the test manifest or JVM test jars.
+
+Build unsigned artifacts locally. Sign releases only in GitHub Actions
+using managed secrets. Use only Android debug signing for device QA.
+Build both variants in CI. Run the shared policy with `--debug-badging FILE`
+on the UTF-8 output of `aapt2 dump badging` for the debug APK. It requires a
+distinct .debug ID, a debuggable APK and distinct English and Chinese launcher
+labels. Keep localized strings in values and values-zh-rCN with matching
+keys and placeholders. Shared views accept labels from the host.
 
 Run [check.py](../../check.py) in the pinned checkout. Compile consumer fixtures
 and run consumer behavior checks before advancing the gitlink. The shared

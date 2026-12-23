@@ -1,0 +1,18 @@
+<resources>
+    <color name="sill_tonal">@android:color/system_primary_container_dark</color>
+    <color name="sill_on_tonal">@android:color/system_on_primary_container_dark</color>
+    <color name="sill_surface_container_highest">@android:color/system_surface_container_highest_dark</color>
+    <color name="sill_ink_variant">@android:color/system_on_surface_variant_dark</color>
+    <color name="sill_page">@android:color/system_surface_dark</color>
+    <color name="sill_card">@android:color/system_surface_container_dark</color>
+    <color name="sill_high">@android:color/system_surface_container_high_dark</color>
+    <color name="sill_low">@android:color/system_surface_container_low_dark</color>
+    <color name="sill_lowest">@android:color/system_surface_container_lowest_dark</color>
+    <color name="sill_secondary_container">@android:color/system_secondary_container_dark</color>
+    <color name="sill_on_secondary_container">@android:color/system_on_secondary_container_dark</color>
+    <color name="sill_primary">@android:color/system_primary_dark</color>
+    <color name="sill_on_primary">@android:color/system_on_primary_dark</color>
+    <color name="sill_ink">@android:color/system_on_surface_dark</color>
+    <color name="sill_outline">@android:color/system_outline_dark</color>
+    <color name="sill_outline_variant">@android:color/system_outline_variant_dark</color>
+</resources>

@@ -65,7 +65,7 @@ def check_resource_names():
     check({p.stem for p in layout_dir.glob("*.xml")} == {"sill_shell"},
           "layout resources are exactly sill_shell")
     check({p.stem for p in (res / "drawable").glob("*.xml")}
-          == {"sill_card", "sill_status", "sill_dot", "sill_primary", "sill_tonal"},
+          == {"sill_card", "sill_status", "sill_dot", "sill_primary", "sill_tonal", "sill_settings", "sill_close"},
           "drawable resources match the frozen names")
     expected_colors = {
         "sill_primary_fill", "sill_tonal_fill", "sill_primary_label",
@@ -132,9 +132,20 @@ def check_tokens():
         return {el.attrib["name"]: el.text for el in ET.parse(ROOT / "res" / folder / file).getroot()}
 
     for folder, page, card, ink, accent in (
-            ("values", "#FFFBFA", "#F2EFF6", "#201F2C", "#594AA4"),
-            ("values-night", "#000000", "#19181F", "#F3F0FB", "#C7BBFF")):
+            ("values", "@android:color/system_neutral1_10", "@android:color/system_neutral1_100", "@android:color/system_neutral1_900", "@android:color/system_accent1_600"),
+            ("values-night", "#111418", "@android:color/system_neutral1_900", "@android:color/system_neutral1_50", "@android:color/system_accent1_200")):
         colors = values(folder, "colors.xml")
+        theme = "light" if folder == "values" else "dark"
+        system = values(folder + "-v34", "colors.xml")
+        for role, token in (("tonal", "primary_container"), ("on_tonal", "on_primary_container"),
+                            ("surface_container_highest", "surface_container_highest"),
+                            ("ink_variant", "on_surface_variant")):
+            check("sill_" + role in colors, role)
+            check(system["sill_" + role] == f"@android:color/system_{token}_{theme}", token)
+        for key, token in (("page", "surface"), ("card", "surface_container"), ("high", "surface_container_high")):
+            check(system["sill_" + key] == f"@android:color/system_{token}_{theme}", key)
+        expected = ("#111418", "#004880", "#d3e4ff") if theme == "dark" else ("#f8f9ff", "#d3e4ff", "#001c38")
+        check(tuple(colors["sill_blue_" + key] for key in ("page", "tonal", "on_tonal")) == expected, theme)
         for role, color in (("page", page), ("card", card), ("ink", ink), ("primary", accent)):
             check(colors[f"sill_{role}"] == color, f"{folder} {role}")
     dims = values("values", "dimens.xml")
@@ -254,7 +265,29 @@ def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
+def check_sheet_actions():
+    ui = ROOT / "ui/com/hezric/sill"
+    sheet = (ui / "AdaptiveScreen.java").read_text(encoding="utf8")
+    expressive = (ui / "Expressive.java").read_text(encoding="utf8")
+    check("sheet.addView(header, MATCH_PARENT, WRAP_CONTENT)" in sheet, "sheet header fills pane")
+    check("header.addView(close, target, target)" in sheet and "target = Expressive.dp(c, 48)" in sheet,
+          "close uses a square 48dp target")
+    check("setContentDescription(closeLabel)" in sheet and "setPaddingRelative(gap, 0, Expressive.dp(c, 10), 0)" in sheet,
+          "centered close glyph aligns with the 16dp content edge")
+    check("R.drawable.sill_close" in sheet and "InsetDrawable" in sheet, "inset close circle")
+    glyph = ET.parse(ROOT / "res/drawable/sill_close.xml").getroot()
+    check(attr(glyph, "width") == "20dp" and attr(child(glyph, "path"), "strokeLineCap") == "round",
+          "round line cap on the 20dp close glyph")
+    check("setDuration(280)" in expressive and "setInterpolator(SPRING)" in expressive
+          and "areAnimatorsEnabled()" in expressive and "setCornerRadii" in expressive, "tile motion")
+    for label in ("grantLabel", "importLabel", "exportLabel"):
+        check(f"action(line, {label})" in expressive, label)
+    check("b.setMinHeight(dp(c, 48))" in expressive and "b.setMinWidth(dp(c, 48))" in expressive,
+          "row actions have 48dp touch targets")
+
+
 def main():
+    check_sheet_actions()
     check_resource_names()
     check_shell_layout()
     check_tokens()

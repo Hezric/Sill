@@ -27,6 +27,7 @@ public final class NativeComponents implements Components {
         int baseRight = shell.getPaddingRight();
         int baseBottom = shell.getPaddingBottom();
         shell.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.post(() -> AdaptiveScreen.updateMode(view));
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             view.setPadding(baseLeft + bars.left, baseTop + bars.top,
                     baseRight + bars.right, baseBottom + bars.bottom);

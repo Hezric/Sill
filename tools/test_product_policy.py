@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 
@@ -6,8 +7,37 @@ import product_policy as policy
 
 
 class SourcePolicy(TestCase):
+    def test_debug_identity(self):
+        policy.debug_identity("org.example.app", "org.example.preview.debug", "Clock", "Clock Debug")
+        for package, label in [("org.example.app", "Clock Debug"),
+                               ("org.example.preview", "Clock Debug"),
+                               ("org.example.app.debug", "Clock ")]:
+            with self.assertRaises(SystemExit):
+                policy.debug_identity("org.example.app", package, "Clock", label)
+
+    def test_bilingual_keys_and_format(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            def put(locale, key, label):
+                target = root / "res" / locale / "strings.xml"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(f'<resources><string name="{key}">{label}</string></resources>',
+                                  encoding="utf8")
+            put("values", "name", "Name %1$s")
+            for key, text in (("other", "名称 %1$s"), ("name", "名称 %1$d"), ("name", "")):
+                put("values-zh-rCN", key, text)
+                with self.assertRaises(SystemExit):
+                    policy.bilingual(root)
+            put("values-zh-rCN", "name", "名称 %1$s")
+            policy.bilingual(root)
+
     def test_rejects_nonportable_sources(self):
         for file, source, rule in [
+            ("app/Main.java", 'label.setText("Ready");', "localized"),
+            ("app/Main.kt", 'label.text = "Ready"', "localized"),
+            ("app/Main.java", 'Toast.makeText(this, "Hello", 0);', "localized"),
+            ("res/layout/main.xml", '<View text="你好"/>', "localized"),
+            ("build.gradle.kts", 'storeFile = file(localPath)', "signing"),
             ("app/Main.java", 'String VERSION_NAME = "1.2.3";', "version"),
             ("app/Main.java", 'ZoneId.of("Asia/Shanghai")', "timezone"),
             ("app/Main.java", 'TimeZone.getTimeZone("America/Los_Angeles")', "timezone"),

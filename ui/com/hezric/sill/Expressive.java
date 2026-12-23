@@ -31,13 +31,42 @@ public final class Expressive {
 
     private Expressive() {}
 
+    /** Opt in to the calibrated blue scale without changing other wallpaper hues. */
+    public interface BluePalette {}
+
+    public static int color(Context c, int role) {
+        if (c instanceof BluePalette) {
+            float[] hsv = new float[3];
+            android.graphics.Color.colorToHSV(c.getColor(android.R.color.system_accent1_600), hsv);
+            if (ControlRules.blue(hsv[0], hsv[1])) {
+                if (role == R.color.sill_primary) return c.getColor(R.color.sill_blue_primary);
+                if (role == R.color.sill_on_primary) return c.getColor(R.color.sill_blue_on_primary);
+                if (role == R.color.sill_tonal) return c.getColor(R.color.sill_blue_tonal);
+                if (role == R.color.sill_on_tonal) return c.getColor(R.color.sill_blue_on_tonal);
+                if (role == R.color.sill_secondary_container) return c.getColor(R.color.sill_blue_secondary_container);
+                if (role == R.color.sill_on_secondary_container) return c.getColor(R.color.sill_blue_on_secondary_container);
+                if (role == R.color.sill_page) return c.getColor(R.color.sill_blue_page);
+                if (role == R.color.sill_lowest) return c.getColor(R.color.sill_blue_lowest);
+                if (role == R.color.sill_low) return c.getColor(R.color.sill_blue_low);
+                if (role == R.color.sill_card) return c.getColor(R.color.sill_blue_card);
+                if (role == R.color.sill_high) return c.getColor(R.color.sill_blue_high);
+                if (role == R.color.sill_surface_container_highest) return c.getColor(R.color.sill_blue_surface_container_highest);
+                if (role == R.color.sill_ink) return c.getColor(R.color.sill_blue_ink);
+                if (role == R.color.sill_ink_variant) return c.getColor(R.color.sill_blue_ink_variant);
+                if (role == R.color.sill_outline_variant) return c.getColor(R.color.sill_blue_outline_variant);
+                if (role == R.color.sill_outline) return c.getColor(R.color.sill_blue_outline);
+            }
+        }
+        return c.getColor(role);
+    }
+
     static int dp(Context c, int value) {
         return Math.round(value * c.getResources().getDisplayMetrics().density);
     }
 
     private static GradientDrawable pill(Context c, int role) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(c.getColor(role));
+        d.setColor(color(c, role));
         d.setCornerRadius(dp(c, 32));
         return d;
     }
@@ -66,7 +95,7 @@ public final class Expressive {
                     else path.lineTo(x, y);
                 }
                 path.close();
-                paint.setColor(c.getColor(R.color.sill_tonal));
+                paint.setColor(color(c, R.color.sill_tonal));
             }
 
             @Override protected void onDraw(Canvas canvas) {
@@ -84,7 +113,7 @@ public final class Expressive {
         TextView v = new TextView(c);
         v.setText(label);
         v.setTextSize(size);
-        v.setTextColor(c.getColor(color));
+        v.setTextColor(color(c, color));
         v.setFontFeatureSettings("tnum");
         if (size >= 16) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         parent.addView(v, WRAP_CONTENT, WRAP_CONTENT);
@@ -132,9 +161,27 @@ public final class Expressive {
     private static Button button(ViewGroup parent, CharSequence label) {
         Button b = new NativeComponents().link(parent, label);
         b.setTextSize(14);
+        b.setTextColor(color(parent.getContext(), R.color.sill_primary));
+        b.setMinimumWidth(dp(parent.getContext(), 48));
         b.setGravity(Gravity.CENTER);
         b.setFontFeatureSettings("tnum");
         b.setLayoutParams(new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return b;
+    }
+
+    public static Button action(ViewGroup parent, CharSequence label) {
+        Context c = parent.getContext();
+        Button b = button(parent, label);
+        b.setMinHeight(dp(c, 48));
+        b.setMinWidth(dp(c, 48));
+        b.setLetterSpacing(0);
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setPaddingRelative(dp(c, 10), 0, dp(c, 10), 0);
+        int primary = color(c, R.color.sill_primary);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf((primary & 0xffffff) | 0x20000000), null,
+                pill(c, R.color.sill_primary)));
         return b;
     }
 
@@ -174,7 +221,7 @@ public final class Expressive {
             boolean active = i == index;
             b.setSelected(active);
             b.setBackground(active ? pill(c, R.color.sill_primary) : null);
-            b.setTextColor(c.getColor(active ? R.color.sill_on_primary : R.color.sill_ink_variant));
+            b.setTextColor(color(c, active ? R.color.sill_on_primary : R.color.sill_ink_variant));
         }
     }
 
@@ -184,15 +231,15 @@ public final class Expressive {
         Switch control = new Switch(c);
         control.setText(label);
         control.setTextSize(16);
-        control.setTextColor(c.getColor(R.color.sill_ink));
+        control.setTextColor(color(c, R.color.sill_ink));
         control.setMinHeight(dp(c, 48));
         control.setSwitchPadding(dp(c, 8));
         control.setSwitchMinWidth(dp(c, 52));
         int[][] states = {{android.R.attr.state_checked}, {}};
         control.setTrackTintList(new ColorStateList(states,
-                new int[] {c.getColor(R.color.sill_primary), c.getColor(R.color.sill_outline_variant)}));
+                new int[] {color(c, R.color.sill_primary), color(c, R.color.sill_outline_variant)}));
         control.setThumbTintList(new ColorStateList(states,
-                new int[] {c.getColor(R.color.sill_on_primary), c.getColor(R.color.sill_outline)}));
+                new int[] {color(c, R.color.sill_on_primary), color(c, R.color.sill_outline)}));
         control.setChecked(enabled);
         control.setOnCheckedChangeListener((v, checked) -> changed.accept(checked));
         parent.addView(control, MATCH_PARENT, WRAP_CONTENT);
@@ -207,9 +254,73 @@ public final class Expressive {
             toggle(parent, label, enabled, changed);
         } else {
             LinearLayout line = labeledRow(parent, label, 16);
-            new NativeComponents().action(line, grantLabel, false).setOnClickListener(v -> request.run());
+            action(line, grantLabel).setOnClickListener(v -> request.run());
         }
         return enabled;
+    }
+
+    public static Button tile(ViewGroup parent, CharSequence label, int icon, boolean selected,
+                              boolean first, boolean last) {
+        return tile(parent, label, icon, selected, first, last, false);
+    }
+
+    public static Button tile(ViewGroup parent, CharSequence label, int icon, boolean selected,
+                              boolean first, boolean last, boolean animate) {
+        Context c = parent.getContext();
+        Button b = button(parent, label);
+        b.setSelected(selected);
+        b.setTextSize(13);
+        b.setLetterSpacing(0);
+        b.setIncludeFontPadding(false);
+        b.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        b.setStateListAnimator(null);
+        b.setMinHeight(dp(c, 64));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(0, dp(c, 6), 0, dp(c, 6));
+        Drawable image = c.getDrawable(icon).mutate();
+        image.setBounds(0, 0, dp(c, 26), dp(c, 26));
+        b.setCompoundDrawables(null, image, null, null);
+        b.setCompoundDrawablePadding(dp(c, 3));
+        GradientDrawable shape = new GradientDrawable();
+        int base = color(c, R.color.sill_high), accent = color(c, R.color.sill_primary);
+        int ink = color(c, R.color.sill_ink), active = color(c, R.color.sill_on_primary);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(((selected ? active : accent) & 0xffffff) | 0x26000000), shape, null));
+        float left = dp(c, first ? 22 : 7), right = dp(c, last ? 22 : 7), radius = dp(c, 28);
+        float[] corners = new float[8];
+        android.animation.ArgbEvaluator colors = new android.animation.ArgbEvaluator();
+        android.animation.ValueAnimator motion = android.animation.ValueAnimator.ofFloat(0, 1);
+        motion.setDuration(280);
+        motion.setInterpolator(SPRING);
+        motion.addUpdateListener(a -> {
+            float f = selected ? a.getAnimatedFraction() : 1 - a.getAnimatedFraction();
+            float tone = Math.max(0, Math.min(1, f));
+            corners[0] = corners[1] = corners[6] = corners[7] = left + f * (radius - left);
+            corners[2] = corners[3] = corners[4] = corners[5] = right + f * (radius - right);
+            shape.setCornerRadii(corners);
+            shape.setColor((int) colors.evaluate(tone, base, accent));
+            int tint = (int) colors.evaluate(tone, ink, active);
+            image.setTint(tint);
+            b.setTextColor(tint);
+        });
+        if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) motion.start();
+        else motion.setCurrentFraction(1);
+        return b;
+    }
+
+    public static void groupSurface(View view, boolean first, boolean last) {
+        Context c = view.getContext();
+        float top = dp(c, first ? 22 : 6), bottom = dp(c, last ? 22 : 6);
+        surface(view, R.color.sill_card, top, top, bottom, bottom);
+    }
+
+    private static void surface(View view, int role, float a, float b, float d, float e) {
+        Context c = view.getContext();
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadii(new float[]{a,a,b,b,d,d,e,e});
+        shape.setColor(color(c, role));
+        view.setBackground(shape);
     }
 
     public static void items(ViewGroup parent, View[] items, CharSequence more, CharSequence less) {
@@ -263,9 +374,9 @@ public final class Expressive {
             layers.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
         }
         bar.setProgressDrawable(layers);
-        ColorStateList accent = ColorStateList.valueOf(c.getColor(R.color.sill_primary));
+        ColorStateList accent = ColorStateList.valueOf(color(c, R.color.sill_primary));
         bar.setProgressTintList(accent);
-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(c.getColor(R.color.sill_tonal)));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(color(c, R.color.sill_tonal)));
         GradientDrawable thumb = pill(c, R.color.sill_primary);
         thumb.setSize(dp(c, 6), dp(c, 31));
         bar.setThumb(thumb);
@@ -298,8 +409,8 @@ public final class Expressive {
     public static LinearLayout backup(ViewGroup parent, CharSequence label, CharSequence importLabel,
                                       Runnable restore, CharSequence exportLabel, Runnable export) {
         LinearLayout line = labeledRow(parent, label, 16);
-        button(line, importLabel).setOnClickListener(v -> restore.run());
-        button(line, exportLabel).setOnClickListener(v -> export.run());
+        action(line, importLabel).setOnClickListener(v -> restore.run());
+        action(line, exportLabel).setOnClickListener(v -> export.run());
         return line;
     }
 }

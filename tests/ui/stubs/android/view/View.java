@@ -17,6 +17,7 @@ public class View {
         public static int getSize(int spec) { return spec & ~(3 << 30); }
     }
 
+    public boolean post(Runnable action) { return true; }
     public int getLayoutDirection() { return 0; }
     public int naturalWidth;
     public boolean heading;

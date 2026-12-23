@@ -284,16 +284,57 @@ def java_body(code, start):
     return code[start:]
 
 
+def debug_identity(release, debug, label, debug_label):
+    require(debug != release and debug.endswith(".debug"), "debug package must be distinct", debug)
+    require(debug_label.strip() and label.strip() != debug_label.strip(),
+            "debug label must be distinct", debug)
+
+
+def bilingual(root):
+    def strings(folder):
+        values = {}
+        for path in (root / "res" / folder).glob("*.xml"):
+            for item in ET.parse(path).getroot().findall("string"):
+                if item.get("translatable") != "false":
+                    values[item.get("name")] = "".join(item.itertext()).strip()
+        return values
+
+    en, zh = strings("values"), strings("values-zh-rCN")
+    require(en.keys() == zh.keys(), "localized key mismatch", sorted(en.keys() ^ zh.keys()))
+    for key, value in en.items():
+        tokens = r"%(?:\d+\$)?[sdif]"
+        require(value and zh[key] and sorted(re.findall(tokens, value)) == sorted(re.findall(tokens, zh[key])),
+                "localized text or placeholders missing", key)
+    return en, zh
+
+
+def check_debug(root, badging):
+    application = ET.parse(root / "AndroidManifest.xml").getroot()
+    label = application.find("application").get("{http://schemas.android.com/apk/res/android}label")
+    package = re.search(r"^package: name='([^']+)'", badging, re.M)
+    require(package and "application-debuggable" in badging.splitlines(), "debug badge missing", root)
+    for suffix, strings in zip(("", "-zh-CN"), bilingual(root)):
+        match = re.search(r"^application-label" + suffix + r":'(.*)'$", badging, re.M)
+        require(match and label.startswith("@string/"), "localized debug label missing", suffix)
+        debug_identity(application.get("package"), package[1], strings[label[8:]], match[1])
+
+
 def check_source(path, text, *, consumer):
     if path.is_relative_to("vendor/sill"):
         return
     if path.suffix == ".xml":
-        if not consumer or "res" not in path.parts:
+        if "res" not in path.parts:
             return
         kind = path.parent.name.split("-")[0]
         if kind not in {"layout", "drawable", "color", "values"}:
             return
         root = ET.fromstring(text)
+        for node in root.iter():
+            for key, value in node.attrib.items():
+                if key.split("}")[-1] in {"text", "hint", "contentDescription", "title"}:
+                    require(value.startswith(("@", "?")), "use localized resources", path)
+        if not consumer:
+            return
         if kind == "values":
             copied = any(child.get("name", "").startswith("sill_") for child in root)
         else:
@@ -321,6 +362,10 @@ def check_source(path, text, *, consumer):
     fixed_zone = r'\b(?:ZoneId\.of|TimeZone\.getTimeZone|ZoneInfo)\s*\(\s*["\x27](?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/[\w+/-]+["\x27]'
     require(not re.search(fixed_zone, code), "use the device timezone", path)
     if java:
+        literal = (r'\b(?:(?:setText|setHint|setContentDescription|setMessage|setTitle|setContentTitle|'
+                   r'setContentText|setPositiveButton|setNegativeButton|setNeutralButton|setSubText|Text)\s*\('
+                   r'|Toast\.makeText\s*\([^,]+,|(?:text|hint|contentDescription)\s*=(?!=))\s*"[^"]*\w')
+        require(not re.search(literal, code), "use localized resources", path)
         version = r'(?i)\b(?:\w+_)?version(?:_?name)?\s*=\s*"v?\d+\.\d+\.\d+[-+\w.]*"'
         require(not re.search(version, code), "read the build version", path)
         bare = re.sub(QUOTED, " ", code)
@@ -331,11 +376,14 @@ def check_source(path, text, *, consumer):
         require(not manual,
                 "use org.json for parsing", path)
     else:
+        signing = r"(?i)\b(?:storeFile|storePassword|keyPassword|RELEASE_KEYSTORE_\w+)\b|--(?:ks|key-pass|keystore)\b|(?<=\w)\.(?:jks|p12|keystore)\b"
+        require(not re.search(signing, code), "release signing belongs in the release workflow", path)
         local = r"(?i)(?<![\w/])(?:[a-z]:[\\/]|/(?:var/)?tmp/|/Users/|/home/)|\.exe\b"
         require(not re.search(local, code), "use portable tool names and temporary paths", path)
 
 
 def sources(root):
+    bilingual(root)
     files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
                                      "--exclude-standard"], cwd=root).decode().split("\0")
     for name in filter(None, files):
@@ -379,10 +427,13 @@ if __name__ == "__main__":
     mode.add_argument("--pr", action="store_true")
     mode.add_argument("--release")
     mode.add_argument("--sources", action="store_true")
+    mode.add_argument("--debug-badging", type=Path)
     mode.add_argument("--package", type=Path)
     parser.add_argument("--private", action="store_true")
     args = parser.parse_args()
-    if args.message is not None:
+    if args.debug_badging:
+        check_debug(Path.cwd(), args.debug_badging.read_text(encoding="utf8"))
+    elif args.message is not None:
         message(args.message)
     elif args.pr:
         message(os.environ["PR_TITLE"] + "\n\n" + os.environ["PR_BODY"], True,
