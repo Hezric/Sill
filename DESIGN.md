@@ -6,7 +6,7 @@ Keep application artwork and permission policy in the host.
 
 ## One reading order
 
-Use the available window width. Verify a Fold 7 cover at 360dp and the inner
+Use the available window width. Verify a 360dp cover window and the inner
 display at 680dp (also check 1080 × 2520 and 1968 × 2184 physical captures).
 At less than 600dp, place the stage above the primary controls. A named
 settings action opens the remaining controls in a rounded bottom sheet.
@@ -47,7 +47,7 @@ Interpolate selected tile corners and colors over 280ms with spring easing when 
 Use a single expressive silhouette behind the host's central artwork.
 Keep detailed previews unobstructed. Give changes a short spring return
 and honor the platform animation scale. Request the fastest supported mode
-at the current physical resolution (120 Hz when available on Fold 7).
+at the current physical resolution (120 Hz when available).
 Android retains control of actual refresh rate and power policy.
 
 Use medium 25sp for the subject, medium 16sp for sections, 14sp for controls

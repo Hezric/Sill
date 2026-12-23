@@ -54,6 +54,23 @@ def verified_update(title, sha, pr, login):
                for p in github(f"commits/{sha}/pulls"))
 
 
+def private_patterns():
+    terms = os.environ.get("PRODUCT_PRIVATE_TERMS", "").splitlines()
+    if os.name == "nt" and not os.environ.get("CI"):
+        terms.append(Path.home().name)
+    patterns = []
+    for term in filter(None, (t.strip() for t in terms)):
+        parts = list(filter(None, re.split(r"[\s_-]+", term)))
+        if parts:
+            variants = re.escape(term) + "|" + r"[\s_-]*".join(map(re.escape, parts))
+            boundary = r"[A-Za-z0-9_]"
+            pattern = r"(?:" + variants + ")"
+            if term.isascii():
+                pattern = "(?<!" + boundary + ")" + pattern + "(?!" + boundary + ")"
+            patterns.append(re.compile(pattern, re.I))
+    return patterns
+
+
 def message(text, pr=False, sha=None, login=None):
     title, _, body = text.partition("\n")
     if len(title) > 72 and verified_update(title, sha, pr, login):
@@ -142,13 +159,14 @@ def parse(path):
     return text, Links(visible)
 
 
-def documents(root, package, private):
+def documents(root, package, private, library=False):
     root = root.resolve()
     pair = "readme-bilingual-pair"
     offline = "offline-package-and-anchors"
     screen = "readme-locale-screenshots"
     privacy = "readme-hygiene-and-privacy"
     readmes = [root / "README.md", root / "README.zh-CN.md"]
+    patterns = private_patterns() if not private else []
     require(all(p.is_file() for p in readmes), offline if package else pair, root)
     if not package:
         dependabot(root / ".github/dependabot.yml")
@@ -158,9 +176,35 @@ def documents(root, package, private):
             )
             tracked = subprocess.check_output(["git", "ls-files", ".local-state/"])
             require(ignored.returncode == 0 and not tracked, privacy, ".local-state/")
+            tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+            require(
+                not any(Path(name).name == "verdicts.json" for name in tracked if name),
+                privacy, "verdicts.json",
+            )
+            for name in tracked if patterns else []:
+                path = root / name
+                if not name or not path.is_file() or path.is_symlink():
+                    continue
+                data = path.read_bytes()
+                if b"\0" in data:
+                    continue
+                try:
+                    text = data.decode("utf8")
+                except UnicodeDecodeError:
+                    continue
+                require(not any(pattern.search(text) for pattern in patterns), privacy, path)
     docs = {p: parse(p) for p in readmes}
     for i, p in enumerate(readmes):
         text, links = docs[p]
+        if not library:
+            maintainer = (
+                r"(?im)\bRELEASE_KEYSTORE_\w*|^\s*#{1,6}\s*"
+                r"(?:release signing\b|\u53d1\u5e03\u7b7e\u540d|\u7b7e\u540d\u5bc6\u94a5)"
+                r"|\bapksigner\s+sign\b|\bkeytool\s+-gen(?:key|keypair)\b"
+                r"|\bsdkmanager\s+(?:['\"\w]|--install)"
+            )
+            require(not re.search(maintainer, text), "readme-no-maintainer-internals",
+                    f"{p}: move maintainer setup to CONTRIBUTING.md")
         other = readmes[1 - i]
         require(
             any(
@@ -192,18 +236,9 @@ def documents(root, package, private):
             leak = leak or re.search(
                 r"(?i)(?:\.config[/\\]truing\b|\b127\.0\.0\.1:\d+\b)", text
             )
-            denied = os.environ.get("PRODUCT_PRIVATE_TERMS", "").splitlines()
-            if os.name == "nt" and not os.environ.get("CI"):
-                denied.append(Path.home().name)
             require(
                 not leak
-                and not any(
-                    t.strip()
-                    and re.search(
-                        r"(?<!\w)" + re.escape(t.strip()) + r"(?!\w)", text, re.I
-                    )
-                    for t in denied
-                ),
+                and not any(pattern.search(text) for pattern in patterns),
                 privacy,
                 p,
             )
@@ -430,6 +465,7 @@ if __name__ == "__main__":
     mode.add_argument("--debug-badging", type=Path)
     mode.add_argument("--package", type=Path)
     parser.add_argument("--private", action="store_true")
+    parser.add_argument("--library", action="store_true")
     args = parser.parse_args()
     if args.debug_badging:
         check_debug(Path.cwd(), args.debug_badging.read_text(encoding="utf8"))
@@ -444,4 +480,4 @@ if __name__ == "__main__":
         if not args.package:
             sources(Path.cwd())
         if not args.sources:
-            documents(args.package or Path.cwd(), bool(args.package), args.private)
+            documents(args.package or Path.cwd(), bool(args.package), args.private, args.library)

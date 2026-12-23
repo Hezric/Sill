@@ -1,9 +1,22 @@
+import os
+import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 
 import product_policy as policy
+
+
+@contextmanager
+def inside(root):
+    previous = Path.cwd()
+    os.chdir(root)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
 
 
 class SourcePolicy(TestCase):
@@ -70,6 +83,108 @@ class SourcePolicy(TestCase):
         ]:
             with self.subTest(file=file):
                 policy.check_source(Path(file), source, consumer=True)
+
+
+class SharedAndroidPolicy(TestCase):
+    README = "# Demo\n\n[简体中文](README.zh-CN.md)\n## Install\n"
+    README_ZH = "# 演示\n\n[English](README.md)\n"
+
+    def write_repo(self, root, *, files=None, readme_extra=""):
+        entries = {
+            "README.md": self.README + readme_extra,
+            "README.zh-CN.md": self.README_ZH,
+            ".gitignore": ".local-state/\n",
+        }
+        entries.update(files or {})
+        for name, text in entries.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf8")
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+
+    def test_readme_hides_maintainer_signing_details(self):
+        for text in (
+            "## Release signing", "## 发布签名", "## 发布签名配置",
+            "## 签名密钥", "## 签名密钥设置", "RELEASE_KEYSTORE_PATH=x",
+            "keytool -genkey", "apksigner sign app.apk", "sdkmanager 'build-tools;1'",
+        ):
+            with self.subTest(text=text), TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "README.md").write_text(
+                    self.README + "\n" + text + "\n", encoding="utf8")
+                (root / "README.zh-CN.md").write_text(self.README_ZH, encoding="utf8")
+                with self.assertRaisesRegex(SystemExit, "readme-no-maintainer-internals"):
+                    policy.documents(root, True, True)
+                policy.documents(root, True, True, library=True)
+
+    def test_readme_allows_verification_commands(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "README.md").write_text(
+                self.README + "\nVerify SHA256SUMS or run apksigner verify app.apk.\n",
+                encoding="utf8")
+            (root / "README.zh-CN.md").write_text(self.README_ZH, encoding="utf8")
+            policy.documents(root, True, True)
+
+    def test_private_terms_compact_forms_and_cjk(self):
+        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Acme Buds 4"}):
+            for text in ("AcmeBuds4", "acme-buds-4", "ACME_BUDS_4",
+                         "使用AcmeBuds4耳机"):
+                with self.subTest(term="Acme Buds 4", text=text), \
+                        TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    self.write_repo(root, readme_extra="\n" + text + "\n")
+                    with inside(root):
+                        with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                            policy.documents(root, False, False)
+                        policy.documents(root, False, True)
+            with TemporaryDirectory() as folder:
+                root = Path(folder)
+                self.write_repo(root, readme_extra="\nAcmeBuds40\n")
+                with inside(root):
+                    policy.documents(root, False, False)
+        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Model-X999"}):
+            for text in ("Model-X999", "ModelX999", "model_x999"):
+                with self.subTest(term="Model-X999", text=text), \
+                        TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    self.write_repo(root, readme_extra="\n" + text + "\n")
+                    with inside(root):
+                        with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                            policy.documents(root, False, False)
+        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "机密代号"}):
+            with TemporaryDirectory() as folder:
+                root = Path(folder)
+                self.write_repo(root, readme_extra="\n这是机密代号内容\n")
+                with inside(root):
+                    with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                        policy.documents(root, False, False)
+
+    def test_tracked_files_reject_private_terms(self):
+        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Acme Buds 4"}):
+            for name, text in (("README.md", "AcmeBuds4"),
+                               ("docs/guide.md", "acme-buds-4"),
+                               ("tests/fixture.json", "ACMEBUDS4")):
+                with self.subTest(name=name), TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    files = {name: text} if name != "README.md" else None
+                    self.write_repo(
+                        root, files=files,
+                        readme_extra="\nAcmeBuds4\n" if name == "README.md" else "")
+                    with inside(root):
+                        with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                            policy.documents(root, False, False)
+
+    def test_tracked_verdicts_is_rejected(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.write_repo(root, files={"verdicts.json": "{}"})
+            with inside(root):
+                with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                    policy.documents(root, False, False)
+                policy.documents(root, False, True)
+            policy.documents(root, True, True)
 
 
 class BotPolicy(TestCase):
