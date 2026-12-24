@@ -443,13 +443,19 @@ public final class Expressive {
         return notice;
     }
 
+    private static CharSequence displayVersion(CharSequence version) {
+        if (version != null && version.length() > 0 && (version.charAt(0) == 'v' || version.charAt(0) == 'V'))
+            return version.subSequence(1, version.length());
+        return version;
+    }
+
     public static AlertDialog aboutDialog(Context c, CharSequence app, CharSequence version,
                                          CharSequence subtitle, String repository, CharSequence githubLabel,
                                          CharSequence close, CharSequence noBrowser) {
         // Keep the original return type while replacing the platform content after creation.
         AboutDialog dialog = new AboutDialog(c);
         dialog.create();
-        showAbout(c, dialog, app, version, subtitle, 0, null, null, repository, githubLabel, close, noBrowser);
+        showAbout(c, dialog, app, version, subtitle, 0, repository, githubLabel, close, noBrowser);
         return dialog;
     }
 
@@ -466,14 +472,13 @@ public final class Expressive {
     }
 
     public static Dialog aboutSheet(Context c, CharSequence app, CharSequence version, CharSequence subtitle,
-                                    int iconRes, CharSequence signature, CharSequence traits,
-                                    String repository, CharSequence close, CharSequence noBrowser) {
-        return showAbout(c, null, app, version, subtitle, iconRes, signature, traits,
+                                    int iconRes, String repository, CharSequence close, CharSequence noBrowser) {
+        return showAbout(c, null, app, version, subtitle, iconRes,
                 repository, null, close, noBrowser);
     }
 
     private static Dialog showAbout(Context c, AboutDialog legacy, CharSequence app, CharSequence version,
-                                    CharSequence subtitle, int iconRes, CharSequence signature, CharSequence traits,
+                                    CharSequence subtitle, int iconRes,
                                     String repository, CharSequence linkLabel, CharSequence close, CharSequence noBrowser) {
         URI url = URI.create(repository);
         if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null)
@@ -481,8 +486,8 @@ public final class Expressive {
         LinearLayout sheet = new LinearLayout(c);
         sheet.setOrientation(LinearLayout.VERTICAL);
         Dialog dialog = legacy;
-        if (legacy == null) dialog = AdaptiveScreen.makeSheet(sheet, null, close, false);
-        else AdaptiveScreen.configureSheet(legacy, sheet, null, close, false);
+        if (legacy == null) dialog = AdaptiveScreen.makeSheet(sheet, null, close);
+        else AdaptiveScreen.configureSheet(legacy, sheet, null, close);
 
         int gap = dp(c, 20), small = dp(c, 8);
         LinearLayout body = row(sheet);
@@ -501,33 +506,17 @@ public final class Expressive {
         name.setGravity(Gravity.CENTER);
         name.setTextSize(24);
         name.setPadding(0, small, 0, small);
-        TextView tag = text(body, version, 13, R.color.sill_on_tonal);
+        TextView tag = text(body, displayVersion(version), 13, R.color.sill_on_tonal);
         tag.setBackground(pill(c, R.color.sill_tonal));
         tag.setPadding(dp(c, 12), small / 2, dp(c, 12), small / 2);
         TextView summary = text(body, subtitle, 14, R.color.sill_ink_variant);
         summary.setGravity(Gravity.CENTER);
         summary.setPadding(0, dp(c, 12), 0, gap);
-        if (signature != null || traits != null) {
-            LinearLayout maker = row(body);
-            maker.setOrientation(LinearLayout.VERTICAL);
-            maker.setGravity(Gravity.CENTER_HORIZONTAL);
-            GradientDrawable card = pill(c, R.color.sill_card);
-            card.setCornerRadius(gap);
-            maker.setBackground(card);
-            maker.setPadding(small, dp(c, 16), small, dp(c, 16));
-            if (signature != null) text(maker, signature, 16, R.color.sill_ink).setGravity(Gravity.CENTER);
-            if (traits != null) {
-                TextView detail = text(maker, traits, 14, R.color.sill_ink_variant);
-                detail.setGravity(Gravity.CENTER);
-                detail.setPadding(0, small / 2, 0, 0);
-            }
-            ((LinearLayout.LayoutParams) maker.getLayoutParams()).bottomMargin = dp(c, 12);
-        }
         Button link = action(body, linkLabel == null ? url.getRawAuthority() + url.getRawPath() : linkLabel);
         link.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         link.setBackground(ripple(c, pill(c, R.color.sill_tonal), null));
         link.setTextColor(color(c, R.color.sill_on_tonal));
-        link.setPadding(gap, small, gap, small);
+        link.setPadding(dp(c, 12), small, dp(c, 12), small);
         link.setCompoundDrawablePadding(small);
         link.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(c, R.drawable.sill_github, R.color.sill_on_tonal),
                 null, icon(c, R.drawable.sill_external, R.color.sill_on_tonal), null);
@@ -568,7 +557,7 @@ public final class Expressive {
         LinearLayout about = new SettingsRow(c, aboutLabel);
         group.addView(about, MATCH_PARENT, WRAP_CONTENT);
         cardRow(about, false, true);
-        TextView detail = text(about, version, 14, R.color.sill_ink_variant);
+        TextView detail = text(about, displayVersion(version), 14, R.color.sill_ink_variant);
         detail.setCompoundDrawablePadding(dp(c, 4));
         detail.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
                 icon(c, R.drawable.sill_chevron, R.color.sill_ink_variant), null);

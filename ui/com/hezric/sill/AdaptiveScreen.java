@@ -118,7 +118,7 @@ public final class AdaptiveScreen extends LinearLayout {
         addView(panel, new LayoutParams(0, MATCH_PARENT, 1));
 
         sheet = column();
-        dialog = makeSheet(sheet, title, closeLabel, false);
+        dialog = makeSheet(sheet, title, closeLabel);
         dialog.setOnDismissListener(d -> rotateGear(0));
         sheet.addView(settings);
         parent.addView(this, MATCH_PARENT, MATCH_PARENT);
@@ -127,24 +127,24 @@ public final class AdaptiveScreen extends LinearLayout {
     public Dialog openPanel(CharSequence title, CharSequence closeLabel, View body) {
         if (overlay != null) overlay.dismiss();
         LinearLayout container = column();
-        overlay = makeSheet(container, title, closeLabel, true);
+        overlay = makeSheet(container, title, closeLabel);
         container.addView(body, MATCH_PARENT, WRAP_CONTENT);
         overlay.show();
         preferFastMode(overlay.getWindow(), getDisplay());
         return overlay;
     }
 
-    static Dialog makeSheet(LinearLayout sheet, CharSequence title, CharSequence closeLabel, boolean adaptive) {
+    static Dialog makeSheet(LinearLayout sheet, CharSequence title, CharSequence closeLabel) {
         Context c = sheet.getContext();
         Dialog dialog = new Dialog(c, android.R.style.Theme_Material_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        configureSheet(dialog, sheet, title, closeLabel, adaptive);
+        configureSheet(dialog, sheet, title, closeLabel);
         return dialog;
     }
 
     @SuppressWarnings("deprecation") // API 31–34 need explicit transparent bars.
     static void configureSheet(Dialog dialog, LinearLayout sheet, CharSequence title,
-                               CharSequence closeLabel, boolean adaptive) {
+                               CharSequence closeLabel) {
         Context c = sheet.getContext();
         int gap = Expressive.dp(c, 20);
         LinearLayout header = new LinearLayout(c);
@@ -177,7 +177,7 @@ public final class AdaptiveScreen extends LinearLayout {
         LinearLayout backdrop = new LinearLayout(c) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec);
-                content.getLayoutParams().width = adaptive && ControlRules.split(width,
+                content.getLayoutParams().width = ControlRules.split(width,
                         getResources().getDisplayMetrics().density) ? width / 2 : MATCH_PARENT;
                 super.onMeasure(widthSpec, heightSpec);
             }

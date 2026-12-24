@@ -280,9 +280,6 @@ def check_sheet_actions():
           and "new android.widget.Space(c), new LayoutParams(MATCH_PARENT, Expressive.dp(c, 12), 1)" in sheet,
           "footer fills spare height inside the scrolling pane")
     check("android.permission.INTERNET" not in (ROOT / "AndroidManifest.xml").read_text(), "external browser only")
-    check("makeSheet(container, title, closeLabel, true)" in sheet
-          and "content.getLayoutParams().width = adaptive && ControlRules.split(width," in sheet
-          and "? width / 2 : MATCH_PARENT" in sheet, "panel width follows the measured window")
     check("sheet.addView(header, MATCH_PARENT, WRAP_CONTENT)" in sheet, "sheet header fills pane")
     check("header.addView(close, target, target)" in sheet and "target = Expressive.dp(c, 48)" in sheet,
           "close uses a square 48dp target")

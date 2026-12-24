@@ -16,7 +16,8 @@ space around the number clear. Save motion for feedback and respect reduced moti
 End settings with Backup and About as a single visual group. Align its base
 with the main action when there is room. Let the pane scroll as a whole
 when space runs out. Let the About sheet lead with the app emblem and name, then
-the maker’s signature and a single repository link. Keep explanations in context and permission notices
+the version, a short description and a single repository link. Keep explanations
+in context and permission notices
 in dialogs. Show success only after a change has been saved.
 
 ## Look and feel

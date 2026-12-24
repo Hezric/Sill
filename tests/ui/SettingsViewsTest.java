@@ -2,6 +2,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Insets;
 import android.graphics.drawable.InsetDrawable;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.ImageView;
@@ -45,6 +46,11 @@ public final class SettingsViewsTest {
         assert dialog.window.status == 0 && dialog.window.navigation == 0;
         LinearLayout root = (LinearLayout) dialog.content;
         ScrollView surface = (ScrollView) root.getChildAt(0);
+        assert root.gravity == (Gravity.BOTTOM | Gravity.END);
+        for (int width : new int[]{599, 600, 720, 359}) {
+            root.measure(View.MeasureSpec.EXACTLY | width, View.MeasureSpec.EXACTLY | 800);
+            assert surface.layoutParams.width == (width < 600 ? -1 : width / 2) : width;
+        }
         float[] corners = ((GradientDrawable) surface.backgroundDrawable).corners;
         assert corners[0] == 28 && corners[2] == 28 && corners[4] == 0 && corners[6] == 0;
         for (int bottom : new int[]{48, 0, 12}) {
@@ -82,11 +88,13 @@ public final class SettingsViewsTest {
         reject(() -> Expressive.shizukuNotice(c, "Access", "Stopped", "Close", "Retry", null));
         for (String url : List.of("http://example.org", "https:relative", "https://user@example.org",
                 "https:///path", "javascript:alert(1)", "https://bad host")) {
+            reject(() -> Expressive.aboutSheet(c, "Clock", "1", "Time", 0, url, "Close", "No browser"));
             reject(() -> Expressive.aboutDialog(c, "Clock", "v1", "Time", url, "GitHub", "Close", "No browser"));
         }
         String url = "https://github.com/example/clock";
         AlertDialog about = Expressive.aboutDialog(c, "Clock", "v1", "Time", url, "GitHub", "Close", "No browser");
         LinearLayout legacy = body(about);
+        assert ((TextView) legacy.getChildAt(1)).text.equals("1");
         assert ((Button) legacy.getChildAt(3)).text.equals("GitHub");
         Button oldLink = about.getButton(-3);
         assert oldLink == legacy.getChildAt(3);
@@ -94,18 +102,16 @@ public final class SettingsViewsTest {
         assert c.started.data.toString().equals(url);
         c.started = null;
         assert !about.showing;
-        Dialog details = Expressive.aboutSheet(c, "Clock", "v1", "Time", 123, "Made by Example",
-                "Offline", url, "Close", "No browser");
+        Dialog details = Expressive.aboutSheet(c, "Clock", "V0.1.1", "Time", 123, url, "Close", "No browser");
         LinearLayout body = body(details);
         assert ((ImageView) body.getChildAt(0)).resource == 123;
         assert ((TextView) body.getChildAt(1)).text.equals("Clock");
         TextView tag = (TextView) body.getChildAt(2);
-        assert tag.text.equals("v1") && tag.features.equals("tnum");
+        assert tag.text.equals("0.1.1") && tag.features.equals("tnum");
         assert ((TextView) body.getChildAt(3)).text.equals("Time");
-        LinearLayout maker = (LinearLayout) body.getChildAt(4);
-        assert ((TextView) maker.getChildAt(0)).text.equals("Made by Example");
-        assert ((TextView) maker.getChildAt(1)).text.equals("Offline");
-        Button link = (Button) body.getChildAt(5);
+        assert body.getChildCount() == 5;
+        Button link = (Button) body.getChildAt(4);
+        assert !link.singleLine && link.layoutParams.width == -1 && link.layoutParams.height == -2;
         assert link.text.equals("github.com/example/clock");
         assert link.compoundDrawablesRelative[0].resourceId == R.drawable.sill_github;
         assert link.compoundDrawablesRelative[2].resourceId == R.drawable.sill_external;
@@ -118,6 +124,10 @@ public final class SettingsViewsTest {
         View close = ((LinearLayout) body.parent.getChildAt(0)).getChildAt(0);
         close.click.onClick(close);
         assert !details.showing;
+        Dialog plain = Expressive.aboutSheet(c, "Clock", "0.1.1", "Time", 0, url, "Close", "No browser");
+        assert ((TextView) body(plain).getChildAt(1)).text.equals("0.1.1");
+        plain.content.click.onClick(plain.content);
+        assert !plain.showing;
 
         LinearLayout parent = new LinearLayout(c);
         c.resources.getConfiguration().fontScale = 1.25f;
@@ -128,7 +138,7 @@ public final class SettingsViewsTest {
         TextView a = (TextView) top.getChildAt(0), b = (TextView) bottom.getChildAt(0);
         assert a.text.equals("Backup") && b.text.equals("About");
         assert a.typeface.family.equals("sans-serif-medium") && a.typeface.family.equals(b.typeface.family);
-        assert a.textSize == b.textSize && ((TextView) bottom.getChildAt(1)).text.equals("v1");
+        assert a.textSize == b.textSize && ((TextView) bottom.getChildAt(1)).text.equals("1");
         assert ((TextView) bottom.getChildAt(1)).compoundDrawablesRelative[2].resourceId == R.drawable.sill_chevron;
         float[] upper = ((GradientDrawable) top.backgroundDrawable).corners;
         float[] lower = ((GradientDrawable) bottom.backgroundDrawable).corners;

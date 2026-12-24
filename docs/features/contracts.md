@@ -50,6 +50,9 @@ Activity-backed shells request the fastest same-resolution mode on attachment
 or resize. An absent display leaves the window unchanged. settingsAction()
 pairs a compact gear with a wide heading. openPanel() presents an independent
 scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp close glyph in a 36 dp circle with a 48 dp target.
+All sheets, including About, fill the window width below 600dp. At 600dp
+and above they occupy the trailing half (right in LTR, left in RTL).
+Tap the dimmed backdrop or the close control to dismiss a sheet.
 Sheets extend to the bottom of the window. The scrolling surface reserves
 the bottom bar inset or 16dp inside its square base, whichever is larger.
 The settings gear turns on open and returns on dismissal when motion is enabled.
@@ -71,7 +74,7 @@ to the feature whenever binding, including after a confirmed grant or revocation
 Pass null for an unset preference and save only explicit switch changes.
 Use Expressive.action for a trailing text action with a 48dp minimum target. Without a grant, a text action initiates authorization through the request callback. Rebind from the verified result.
 Rendering never requests permission or writes a preference.
-Adaptive overlays occupy the trailing pane in split mode. Activities implementing
+Activities implementing
 Expressive.BluePalette opt into calibrated roles for blue wallpaper accents.
 
 ### Settings rows and notices
@@ -80,9 +83,10 @@ Call pinFooter() once after populating settings. The weighted gap uses spare
 pane height and collapses to 12dp as the pane fills. footer() pairs Backup
 and About with matching medium labels and a 2dp seam. The version and
 chevron open the same sheet as the rest of the About row. In the callback use
-`Expressive.aboutSheet(context, app, version, subtitle, iconRes, signature, traits,
+`Expressive.aboutSheet(context, app, version, subtitle, iconRes,
 repository, close, noBrowser)`. It shows and returns a Dialog. Use 0 for
-no emblem and null for either optional line of localized maker copy.
+no emblem. The footer and both About views omit a leading `v` or `V`
+from the displayed version. The repository button follows the subtitle.
 The original aboutDialog(context, app, version, subtitle, repository, githubLabel,
 close, noBrowser) keeps its AlertDialog return type and link label with the same
 sheet layout. Use the sheet's close control or dismiss() to close it.
