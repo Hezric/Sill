@@ -1,7 +1,7 @@
 <!-- hezric-kit: rev=4 -->
 # Scope
 
-Sill is a public Android source library. Read [the constitution](CONSTITUTION.md) before changing project principles.
+Sill is a public Android source library.
 
 ## Authorities
 
@@ -19,7 +19,7 @@ Update the corresponding contract and its boundary tests together. Keep applicat
 
 Only the owner's explicit request or approval of a specific revision authorizes changes to protected principles, authorization boundaries, or their enforcement gates. Ordinary development, fixes, upgrades, and migrations do not grant that authorization; never silently weaken or bypass them.
 
-Keep the core independent of privileged adapters, preserve validated settings and the last valid state on failure, and maintain one adaptive reading order. The authoritative details and enforcement live in [contracts](docs/features/contracts.md), [design](DESIGN.md), and the [rubric](.config/truing/rubric.yaml). Resolve conflicts explicitly before affected work.
+Keep the core independent of privileged adapters. Every settings transport uses the application allowlist, excludes secrets and device grants, and preserves the last valid state on failure. Maintain one reading order across window sizes, font scales, and color modes; layout follows available window space. The authoritative details and enforcement live in [contracts](docs/features/contracts.md), [design](DESIGN.md), and the [rubric](.config/truing/rubric.yaml). Resolve conflicts explicitly before affected work.
 
 ## Public collaboration
 

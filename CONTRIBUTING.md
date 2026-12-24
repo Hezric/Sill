@@ -4,7 +4,7 @@
 
 GitHub Issues in `Hezric/Sill` is the formal tracker. A specification is a parent issue; implementation tickets are native sub-issues. Use `gh issue create` and `gh api repos/Hezric/Sill/issues/<parent>/sub_issues -F sub_issue_id=<child-database-id>` to attach them. Dependencies are explicit issue links in the body. This declaration is complete: no separate tracker setup document is required, and formal delivery stays in Issues rather than `.scratch/`.
 
-Labels map ticket state: `ready-for-agent` -> `in-progress` -> `done`; a blocked ticket uses `blocked` with the exact prerequisite. Accepting completion closes the ticket and records its commit/PR plus verification; close the parent when every sub-issue is accepted. Use Git and Issues for progress. Follow the repository's declared authorities for canonical language, consequential decisions, and delivered behavior. See [Public collaboration](AGENTS.md#public-collaboration) and [the constitution](CONSTITUTION.md) for the repository rules.
+Labels map ticket state: `ready-for-agent` -> `in-progress` -> `done`; a blocked ticket uses `blocked` with the exact prerequisite. Accepting completion closes the ticket and records its commit/PR plus verification; close the parent when every sub-issue is accepted. Use Git and Issues for progress. Follow the repository's declared authorities for canonical language, consequential decisions, and delivered behavior. See [Public collaboration](AGENTS.md#public-collaboration) and [the contracts](docs/features/contracts.md) for the repository rules.
 
 ## Delivery closeout
 

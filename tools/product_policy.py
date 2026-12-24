@@ -384,8 +384,7 @@ def check_source(path, text, *, consumer):
     java = path.suffix in {".java", ".kt"}
     if not java and path.suffix not in BUILD:
         return
-    if java and ({"test", "tests", "androidTest", "testFixtures"} & set(path.parts)
-                 or path.stem.endswith("Test")):
+    if java and {"test", "tests", "androidTest", "testFixtures"} & set(path.parts):
         return
     if path.suffix == ".py" and (path.name.startswith("test_") or path.resolve() == Path(__file__).resolve()):
         return
@@ -395,8 +394,11 @@ def check_source(path, text, *, consumer):
         code = tokenize.untokenize(t for t in tokenize.generate_tokens(io.StringIO(text).readline)
                                    if t.type != tokenize.COMMENT)
     if not consumer and java and not path.is_relative_to("shizuku"):
-        require(not re.search(r"(?m)^\s*import\s+(?:static\s+)?rikka\s*\.\s*shizuku\b", code),
+        bare = re.sub(QUOTED, " ", code)
+        require(not re.search(r"\bimport\s+(?:static\s+)?(?:rikka|`rikka`)\s*\.\s*(?:shizuku\b|`shizuku`)", bare),
                 "privileged imports belong in the adapter", path)
+    if java and path.stem.endswith("Test"):
+        return
     fixed_zone = r'\b(?:ZoneId\.of|TimeZone\.getTimeZone|ZoneInfo)\s*\(\s*["\x27](?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/[\w+/-]+["\x27]'
     require(not re.search(fixed_zone, code), "use the device timezone", path)
     if java:
@@ -421,13 +423,19 @@ def check_source(path, text, *, consumer):
 
 
 def red_lines(text):
-    section = re.search(r"(?ms)^## Red lines\s*\n(.*?)(?=^## |\Z)", text)
-    statement = ("Only the owner's explicit request or approval of a specific revision "
-                 "authorizes changes to protected principles, authorization boundaries, or their enforcement gates.")
-    required = (statement, "never silently weaken or bypass them", "independent of privileged adapters",
-                "last valid state on failure", "one adaptive reading order",
-                "docs/features/contracts.md", "DESIGN.md", ".config/truing/rubric.yaml")
-    require(section and all(item in section[1] for item in required),
+    visible = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    headings = r"(?m)^## Red lines\s*$"
+    section = re.search(r"(?ms)^## Red lines\s*\n(.*?)(?=^## |\Z)", visible)
+    required = ("Only the owner's explicit request or approval of a specific revision authorizes changes to "
+                "protected principles, authorization boundaries, or their enforcement gates. Ordinary development, "
+                "fixes, upgrades, and migrations do not grant that authorization; never silently weaken or bypass them. "
+                "Keep the core independent of privileged adapters. Every settings transport uses the application "
+                "allowlist, excludes secrets and device grants, and preserves the last valid state on failure. "
+                "Maintain one reading order across window sizes, font scales, and color modes; layout follows available "
+                "window space. The authoritative details and enforcement live in [contracts](docs/features/contracts.md), "
+                "[design](DESIGN.md), and the [rubric](.config/truing/rubric.yaml). Resolve conflicts explicitly before affected work.")
+    require(len(re.findall(headings, text)) == 1 and len(re.findall(headings, visible)) == 1
+            and section and " ".join(section[1].split()) == required,
             "preserve the red lines and approval boundary", "AGENTS.md")
 
 
