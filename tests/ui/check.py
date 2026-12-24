@@ -65,7 +65,8 @@ def check_resource_names():
     check({p.stem for p in layout_dir.glob("*.xml")} == {"sill_shell"},
           "layout resources are exactly sill_shell")
     check({p.stem for p in (res / "drawable").glob("*.xml")}
-          == {"sill_card", "sill_status", "sill_dot", "sill_primary", "sill_tonal", "sill_settings", "sill_close"},
+          == {"sill_card", "sill_status", "sill_dot", "sill_primary", "sill_tonal", "sill_settings", "sill_close",
+              "sill_chevron", "sill_github", "sill_external"},
           "drawable resources match the frozen names")
     expected_colors = {
         "sill_primary_fill", "sill_tonal_fill", "sill_primary_label",
@@ -271,7 +272,7 @@ def check_sheet_actions():
     expressive = (ui / "Expressive.java").read_text(encoding="utf8")
     check(sheet.count("new LayoutParams(0, MATCH_PARENT, 1)") == 2 and "ControlRules.split(" in sheet,
           "equal panes use the tested width breakpoint")
-    check("settings.getPaddingEnd(), Expressive.dp(c, 16)" in sheet,
+    check("wide ? Expressive.dp(getContext(), 16) : 0" in sheet,
           "footer aligns with the 20dp inset minus the primary drawable's 4dp inset")
     check("panel = scroll(right)" in sheet and "(wide ? right : sheet).addView(settings)" in sheet
           and "scroll.setFillViewport(true)" in sheet and "scroll.addView(child, MATCH_PARENT, WRAP_CONTENT)" in sheet
@@ -279,12 +280,23 @@ def check_sheet_actions():
           and "new android.widget.Space(c), new LayoutParams(MATCH_PARENT, Expressive.dp(c, 12), 1)" in sheet,
           "footer fills spare height inside the scrolling pane")
     check("android.permission.INTERNET" not in (ROOT / "AndroidManifest.xml").read_text(), "external browser only")
+    check("makeSheet(container, title, closeLabel, true)" in sheet
+          and "content.getLayoutParams().width = adaptive && ControlRules.split(width," in sheet
+          and "? width / 2 : MATCH_PARENT" in sheet, "panel width follows the measured window")
     check("sheet.addView(header, MATCH_PARENT, WRAP_CONTENT)" in sheet, "sheet header fills pane")
     check("header.addView(close, target, target)" in sheet and "target = Expressive.dp(c, 48)" in sheet,
           "close uses a square 48dp target")
     check("setContentDescription(closeLabel)" in sheet and "setPaddingRelative(gap, 0, Expressive.dp(c, 10), 0)" in sheet,
           "centered close glyph aligns with the 16dp content edge")
-    check("R.drawable.sill_close" in sheet and "InsetDrawable" in sheet, "inset close circle")
+    check("R.drawable.sill_close" in sheet and "circleRipple" in sheet, "inset close circle")
+    check("list_selector_background" not in sheet and "selectableItemBackground" not in sheet
+          and "gear.setBackground(Expressive.circleRipple" in sheet, "gear uses a neutral circular ripple")
+    check("ValueAnimator.areAnimatorsEnabled()" in sheet and "gear.animate().rotation(" in sheet
+          and "setOnDismissListener" in sheet and "setDuration(280)" in sheet, "gear motion and return")
+    check("window.setDecorFitsSystemWindows(false)" in sheet
+          and "window.setNavigationBarContrastEnforced(false)" in sheet
+          and "window.setNavigationBarColor(Color.TRANSPARENT)" in sheet
+          and "window.setStatusBarColor(Color.TRANSPARENT)" in sheet, "transparent edge-to-edge sheet")
     glyph = ET.parse(ROOT / "res/drawable/sill_close.xml").getroot()
     check(attr(glyph, "width") == "20dp" and attr(child(glyph, "path"), "strokeLineCap") == "round",
           "round line cap on the 20dp close glyph")

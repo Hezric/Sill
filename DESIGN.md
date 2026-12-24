@@ -10,12 +10,13 @@ the current choice and the user’s place.
 
 Use one expressive silhouette around the artwork. Leave detail visible.
 Let soft surfaces join related rows, with a stronger shape for the primary
-action. Keep labels steady as selection changes. Pair changing numbers with
-a compact pill. Save motion for feedback and respect reduced motion.
+action. Keep labels steady as selection changes. Frame stepped values with small tonal circles and keep the
+space around the number clear. Save motion for feedback and respect reduced motion.
 
 End settings with Backup and About as a single visual group. Align its base
 with the main action when there is room. Let the pane scroll as a whole
-when space runs out. Keep explanations in context and permission notices
+when space runs out. Let the About sheet lead with the app emblem and name, then
+the maker’s signature and a single repository link. Keep explanations in context and permission notices
 in dialogs. Show success only after a change has been saved.
 
 ## Look and feel

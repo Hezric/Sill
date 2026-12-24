@@ -9,7 +9,8 @@ added to a consuming app implicitly.
 [Design](../../DESIGN.md) owns the visual rules. All resource entries, IDs and
 filenames outside values use the sill_ prefix. The shell layout sill_shell
 contains a vertical sill_column. Drawable names are sill_card, sill_status,
-sill_dot, sill_primary, sill_tonal, sill_settings and sill_close. Use the shared day and night palette on API 31+.
+sill_dot, sill_primary, sill_tonal, sill_settings, sill_close,
+sill_chevron, sill_github and sill_external. Use the shared day and night palette on API 31+.
 
 ## L2 · Views
 
@@ -49,6 +50,9 @@ Activity-backed shells request the fastest same-resolution mode on attachment
 or resize. An absent display leaves the window unchanged. settingsAction()
 pairs a compact gear with a wide heading. openPanel() presents an independent
 scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp close glyph in a 36 dp circle with a 48 dp target.
+Sheets extend to the bottom of the window. The scrolling surface reserves
+the bottom bar inset or 16dp inside its square base, whichever is larger.
+The settings gear turns on open and returns on dismissal when motion is enabled.
 On Activity recreation restore app state and scroll offsets from saved state.
 Keep Dialog ownership with the screen. Removing it dismisses the sheet.
 
@@ -74,18 +78,24 @@ Expressive.BluePalette opt into calibrated roles for blue wallpaper accents.
 
 Call pinFooter() once after populating settings. The weighted gap uses spare
 pane height and collapses to 12dp as the pane fills. footer() pairs Backup
-and About with matching medium labels and a 2dp seam. Supply a callback to
-show aboutDialog(context, app, version, subtitle, repository, githubLabel, close, noBrowser).
+and About with matching medium labels and a 2dp seam. The version and
+chevron open the same sheet as the rest of the About row. In the callback use
+`Expressive.aboutSheet(context, app, version, subtitle, iconRes, signature, traits,
+repository, close, noBrowser)`. It shows and returns a Dialog. Use 0 for
+no emblem and null for either optional line of localized maker copy.
+The original aboutDialog(context, app, version, subtitle, repository, githubLabel,
+close, noBrowser) keeps its AlertDialog return type and link label with the same
+sheet layout. Use the sheet's close control or dismiss() to close it.
 Pass a trusted HTTPS repository URL without credentials. Only the GitHub
 button launches an external viewer. A missing handler shows the supplied
 notice. No Internet permission is needed.
 
 Use shizukuNotice(context, title, message, close, actionLabel, action) for
 unavailable, stopped or denied access. Supply both action arguments or
-pass null for both. Both helpers show and return an AlertDialog using the
-activity context. The host owns localized copy and permission requests.
+pass null for both. The notice shows and returns an AlertDialog. Use an activity
+context for all dialogs. The host owns localized copy and permission requests.
 
-stepperRow() uses the same bounds as stepper() with just two 48dp actions
+stepperRow() uses the same bounds as stepper() with two 32dp circles in 48dp targets
 and a tabular value. The first and last flags select group corners. A tap
 reports one step, with each action disabled at its limit. Call setValue()
 to restore state silently. [SettingsViewsTest](../../tests/ui/SettingsViewsTest.java)

@@ -1,4 +1,11 @@
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Insets;
+import android.graphics.drawable.InsetDrawable;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -21,12 +28,45 @@ public final class SettingsViewsTest {
         }
     }
 
+    private static void neutral(View view, int inset) {
+        InsetDrawable background = (InsetDrawable) view.backgroundDrawable;
+        assert view.layoutParams.width == 48 && view.layoutParams.height == 48;
+        assert background.inset == inset;
+        RippleDrawable ripple = (RippleDrawable) background.child;
+        assert ripple.color == (0x20000000 | (R.color.sill_ink & 0xffffff));
+        GradientDrawable circle = (GradientDrawable) ripple.content;
+        assert circle.shape == 1;
+        assert circle.color == (inset == 8 ? R.color.sill_tonal : R.color.sill_surface_container_highest);
+    }
+
+    private static LinearLayout body(Dialog dialog) {
+        assert dialog.showing && dialog.window.width == -1 && dialog.window.height == -1;
+        assert !dialog.window.fits && !dialog.window.contrast;
+        assert dialog.window.status == 0 && dialog.window.navigation == 0;
+        LinearLayout root = (LinearLayout) dialog.content;
+        ScrollView surface = (ScrollView) root.getChildAt(0);
+        float[] corners = ((GradientDrawable) surface.backgroundDrawable).corners;
+        assert corners[0] == 28 && corners[2] == 28 && corners[4] == 0 && corners[6] == 0;
+        for (int bottom : new int[]{48, 0, 12}) {
+            root.dispatchApplyWindowInsets(new WindowInsets(new Insets(3, 24, 5, bottom)));
+            assert root.paddingBottom == 0 && root.paddingTop == 24;
+            assert surface.paddingBottom == Math.max(16, bottom);
+            assert surface.paddingLeft == 3 && surface.paddingRight == 5;
+        }
+        LinearLayout sheet = (LinearLayout) surface.getChildAt(0);
+        View close = ((LinearLayout) sheet.getChildAt(0)).getChildAt(0);
+        assert close.contentDescription.equals("Close");
+        neutral(close, 6);
+        return (LinearLayout) sheet.getChildAt(1);
+    }
+
     public static void main(String[] args) {
         Context c = new Context();
         c.resources.dimensions.put(R.dimen.sill_space, 8);
         c.resources.dimensions.put(R.dimen.sill_target, 48);
         for (int role : new int[]{R.color.sill_ink, R.color.sill_ink_variant, R.color.sill_card,
-                R.color.sill_primary, R.color.sill_lowest}) c.colors.put(role, role);
+                R.color.sill_primary, R.color.sill_high, R.color.sill_low, R.color.sill_tonal,
+                R.color.sill_on_tonal, R.color.sill_surface_container_highest}) c.colors.put(role, role);
         List<Integer> events = new ArrayList<>();
         for (String message : List.of("Unavailable", "Stopped", "Denied")) {
             AlertDialog notice = Expressive.shizukuNotice(c, "Access", message, "Close", null, null);
@@ -34,6 +74,8 @@ public final class SettingsViewsTest {
             assert notice.close.equals("Close") && notice.action == null;
         }
         AlertDialog retry = Expressive.shizukuNotice(c, "Access", "Stopped", "Close", "Retry", () -> events.add(0));
+        assert retry.getButton(-1).backgroundDrawable instanceof RippleDrawable;
+        assert retry.getButton(-3).backgroundDrawable instanceof RippleDrawable;
         assert retry.action.equals("Retry") && events.isEmpty();
         retry.click.onClick(null, 0);
         assert events.equals(List.of(0));
@@ -44,14 +86,38 @@ public final class SettingsViewsTest {
         }
         String url = "https://github.com/example/clock";
         AlertDialog about = Expressive.aboutDialog(c, "Clock", "v1", "Time", url, "GitHub", "Close", "No browser");
-        assert about.title.toString().contains("Clock") && about.title.toString().contains("v1");
-        assert about.message.equals("Time") && about.action.equals("GitHub") && about.close.equals("Close");
+        LinearLayout legacy = body(about);
+        assert ((Button) legacy.getChildAt(3)).text.equals("GitHub");
+        Button oldLink = about.getButton(-3);
+        assert oldLink == legacy.getChildAt(3);
+        oldLink.click.onClick(oldLink);
+        assert c.started.data.toString().equals(url);
+        c.started = null;
+        assert !about.showing;
+        Dialog details = Expressive.aboutSheet(c, "Clock", "v1", "Time", 123, "Made by Example",
+                "Offline", url, "Close", "No browser");
+        LinearLayout body = body(details);
+        assert ((ImageView) body.getChildAt(0)).resource == 123;
+        assert ((TextView) body.getChildAt(1)).text.equals("Clock");
+        TextView tag = (TextView) body.getChildAt(2);
+        assert tag.text.equals("v1") && tag.features.equals("tnum");
+        assert ((TextView) body.getChildAt(3)).text.equals("Time");
+        LinearLayout maker = (LinearLayout) body.getChildAt(4);
+        assert ((TextView) maker.getChildAt(0)).text.equals("Made by Example");
+        assert ((TextView) maker.getChildAt(1)).text.equals("Offline");
+        Button link = (Button) body.getChildAt(5);
+        assert link.text.equals("github.com/example/clock");
+        assert link.compoundDrawablesRelative[0].resourceId == R.drawable.sill_github;
+        assert link.compoundDrawablesRelative[2].resourceId == R.drawable.sill_external;
         assert c.started == null;
-        about.click.onClick(null, 0);
+        link.click.onClick(link);
         assert c.started.action.equals("android.intent.action.VIEW") && c.started.data.toString().equals(url);
         c.browser = false;
-        about.click.onClick(null, 0);
+        link.click.onClick(link);
         assert Toast.shown.equals("No browser");
+        View close = ((LinearLayout) body.parent.getChildAt(0)).getChildAt(0);
+        close.click.onClick(close);
+        assert !details.showing;
 
         LinearLayout parent = new LinearLayout(c);
         c.resources.getConfiguration().fontScale = 1.25f;
@@ -63,6 +129,7 @@ public final class SettingsViewsTest {
         assert a.text.equals("Backup") && b.text.equals("About");
         assert a.typeface.family.equals("sans-serif-medium") && a.typeface.family.equals(b.typeface.family);
         assert a.textSize == b.textSize && ((TextView) bottom.getChildAt(1)).text.equals("v1");
+        assert ((TextView) bottom.getChildAt(1)).compoundDrawablesRelative[2].resourceId == R.drawable.sill_chevron;
         float[] upper = ((GradientDrawable) top.backgroundDrawable).corners;
         float[] lower = ((GradientDrawable) bottom.backgroundDrawable).corners;
         assert upper[0] > upper[4] && lower[0] < lower[4];
@@ -87,6 +154,10 @@ public final class SettingsViewsTest {
         LinearLayout pill = (LinearLayout) row.getChildAt(1);
         Button minus = (Button) pill.getChildAt(0), plus = (Button) pill.getChildAt(2);
         TextView value = (TextView) pill.getChildAt(1);
+        assert pill.backgroundDrawable == null;
+        neutral(minus, 8);
+        neutral(plus, 8);
+        assert value.minWidth == 32 && value.textSize == 16;
         assert pill.getChildCount() == 3 && value.features.equals("tnum");
         assert minus.minWidth >= 48 && minus.minHeight >= 48 && plus.minWidth >= 48 && plus.minHeight >= 48;
         assert !minus.enabled && plus.enabled && value.text.equals("1") && events.isEmpty();

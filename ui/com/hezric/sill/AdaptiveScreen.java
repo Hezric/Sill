@@ -1,6 +1,8 @@
 package com.hezric.sill;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.view.animation.DecelerateInterpolator;
 import android.app.Dialog;
 import android.view.Display;
 import android.view.WindowManager;
@@ -72,7 +74,8 @@ public final class AdaptiveScreen extends LinearLayout {
         gear = new ImageButton(getContext());
         gear.setContentDescription(label);
         gear.setImageResource(R.drawable.sill_settings);
-        gear.setBackgroundResource(android.R.drawable.list_selector_background);
+        gear.setBackground(Expressive.circleRipple(getContext(), 0, 0));
+        gear.setPadding(0, 0, 0, 0);
         gear.setOnClickListener(v -> openSettings());
         int size = Expressive.dp(getContext(), 48);
         header.addView(gear, size, size);
@@ -102,7 +105,7 @@ public final class AdaptiveScreen extends LinearLayout {
         settings = column();
         int gap = Expressive.dp(c, 20);
         primary.setPadding(gap, gap, gap, gap);
-        settings.setPadding(gap, 0, gap, gap);
+        settings.setPadding(gap, 0, gap, 0);
         stage.setGravity(Gravity.CENTER);
         left.addView(stage, new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
         left.addView(primary);
@@ -115,7 +118,8 @@ public final class AdaptiveScreen extends LinearLayout {
         addView(panel, new LayoutParams(0, MATCH_PARENT, 1));
 
         sheet = column();
-        dialog = makeSheet(sheet, title, closeLabel);
+        dialog = makeSheet(sheet, title, closeLabel, false);
+        dialog.setOnDismissListener(d -> rotateGear(0));
         sheet.addView(settings);
         parent.addView(this, MATCH_PARENT, MATCH_PARENT);
     }
@@ -123,39 +127,41 @@ public final class AdaptiveScreen extends LinearLayout {
     public Dialog openPanel(CharSequence title, CharSequence closeLabel, View body) {
         if (overlay != null) overlay.dismiss();
         LinearLayout container = column();
-        overlay = makeSheet(container, title, closeLabel);
+        overlay = makeSheet(container, title, closeLabel, true);
         container.addView(body, MATCH_PARENT, WRAP_CONTENT);
-        if (split) overlay.getWindow().setLayout(getWidth() / 2, WRAP_CONTENT);
         overlay.show();
         preferFastMode(overlay.getWindow(), getDisplay());
         return overlay;
     }
 
-    private Dialog makeSheet(LinearLayout sheet, CharSequence title, CharSequence closeLabel) {
-        Context c = getContext();
-        int gap = Expressive.dp(c, 20);
-        Dialog dialog = new Dialog(c);
+    static Dialog makeSheet(LinearLayout sheet, CharSequence title, CharSequence closeLabel, boolean adaptive) {
+        Context c = sheet.getContext();
+        Dialog dialog = new Dialog(c, android.R.style.Theme_Material_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setCanceledOnTouchOutside(true);
+        configureSheet(dialog, sheet, title, closeLabel, adaptive);
+        return dialog;
+    }
+
+    @SuppressWarnings("deprecation") // API 31–34 need explicit transparent bars.
+    static void configureSheet(Dialog dialog, LinearLayout sheet, CharSequence title,
+                               CharSequence closeLabel, boolean adaptive) {
+        Context c = sheet.getContext();
+        int gap = Expressive.dp(c, 20);
         LinearLayout header = new LinearLayout(c);
         header.setPaddingRelative(gap, 0, Expressive.dp(c, 10), 0);
         header.setMinimumHeight(Expressive.dp(c, 60));
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = Expressive.title(header, title);
-        heading.setTextSize(20);
-        heading.setLayoutParams(new LayoutParams(0, WRAP_CONTENT, 1));
+        header.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        if (title != null) {
+            TextView heading = Expressive.title(header, title);
+            heading.setTextSize(20);
+            heading.setLayoutParams(new LayoutParams(0, WRAP_CONTENT, 1));
+        }
         int target = Expressive.dp(c, 48);
         ImageButton close = new ImageButton(c);
         close.setContentDescription(closeLabel);
         close.setImageResource(R.drawable.sill_close);
         close.setImageTintList(ColorStateList.valueOf(Expressive.color(c, R.color.sill_ink_variant)));
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Expressive.color(c, R.color.sill_surface_container_highest));
-        int ink = Expressive.color(c, R.color.sill_ink_variant);
-        close.setBackground(new android.graphics.drawable.InsetDrawable(
-                new android.graphics.drawable.RippleDrawable(
-                        ColorStateList.valueOf((ink & 0xffffff) | 0x20000000), circle, null), Expressive.dp(c, 6)));
+        close.setBackground(Expressive.circleRipple(c, R.color.sill_surface_container_highest, 6));
         close.setPadding(0, 0, 0, 0);
         header.addView(close, target, target);
         close.setOnClickListener(v -> dialog.dismiss());
@@ -163,17 +169,53 @@ public final class AdaptiveScreen extends LinearLayout {
         ScrollView content = scroll(sheet);
         content.setFillViewport(false);
         GradientDrawable background = new GradientDrawable();
-        float r = Expressive.dp(c, 32);
+        float r = Expressive.dp(c, 28);
         background.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         background.setColor(Expressive.color(c, R.color.sill_low));
         content.setBackground(background);
         content.setClipToOutline(true);
-        dialog.setContentView(content);
+        LinearLayout backdrop = new LinearLayout(c) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec);
+                content.getLayoutParams().width = adaptive && ControlRules.split(width,
+                        getResources().getDisplayMetrics().density) ? width / 2 : MATCH_PARENT;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        backdrop.setOrientation(VERTICAL);
+        backdrop.setGravity(Gravity.BOTTOM | Gravity.END);
+        backdrop.setOnClickListener(v -> dialog.cancel());
+        backdrop.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        content.setClickable(true);
+        backdrop.addView(content, MATCH_PARENT, WRAP_CONTENT);
+        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(0, bars.top, 0, 0);
+            content.setPadding(bars.left, 0, bars.right,
+                    Math.max(Expressive.dp(c, 16), bars.bottom));
+            return WindowInsets.CONSUMED;
+        });
+        dialog.setContentView(backdrop);
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.setGravity(Gravity.BOTTOM | Gravity.END);
-        window.setLayout(MATCH_PARENT, WRAP_CONTENT);
-        return dialog;
+        window.getDecorView().setPadding(0, 0, 0, 0);
+        window.setLayout(MATCH_PARENT, MATCH_PARENT);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(.36f);
+        window.setDecorFitsSystemWindows(false);
+        window.setNavigationBarContrastEnforced(false);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setStatusBarColor(Color.TRANSPARENT);
+    }
+
+    private void rotateGear(float angle) {
+        if (gear == null) return;
+        gear.animate().cancel();
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            gear.animate().rotation(angle).setDuration(280).setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            gear.setRotation(0);
+        }
     }
 
     private LinearLayout column() {
@@ -182,8 +224,8 @@ public final class AdaptiveScreen extends LinearLayout {
         return column;
     }
 
-    private ScrollView scroll(View child) {
-        ScrollView scroll = new ScrollView(getContext());
+    private static ScrollView scroll(View child) {
+        ScrollView scroll = new ScrollView(child.getContext());
         scroll.setFillViewport(true);
         scroll.addView(child, MATCH_PARENT, WRAP_CONTENT);
         return scroll;
@@ -193,8 +235,6 @@ public final class AdaptiveScreen extends LinearLayout {
     public LinearLayout pinFooter() {
         Context c = getContext();
         settings.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
-        // Align with the visible bottom of a primary button inside its touch target.
-        settings.setPaddingRelative(settings.getPaddingStart(), 0, settings.getPaddingEnd(), Expressive.dp(c, 16));
         settings.addView(new android.widget.Space(c), new LayoutParams(MATCH_PARENT, Expressive.dp(c, 12), 1));
         return settings;
     }
@@ -209,6 +249,8 @@ public final class AdaptiveScreen extends LinearLayout {
         } else if (!dialog.isShowing()) {
             dialog.show();
             preferFastMode(dialog.getWindow(), getDisplay());
+            rotateGear(60);
+            if (!ValueAnimator.areAnimatorsEnabled()) return;
             sheet.setTranslationY(Expressive.dp(getContext(), 96));
             sheet.animate().translationY(0).setDuration(400).setInterpolator(Expressive.SPRING).start();
         }
@@ -222,6 +264,8 @@ public final class AdaptiveScreen extends LinearLayout {
             dialog.dismiss();
             split = wide;
             showActions();
+            settings.setPaddingRelative(settings.getPaddingStart(), 0, settings.getPaddingEnd(),
+                    wide ? Expressive.dp(getContext(), 16) : 0);
             (wide ? left : right).removeView(primary);
             (wide ? sheet : right).removeView(settings);
             (wide ? right : left).addView(primary);

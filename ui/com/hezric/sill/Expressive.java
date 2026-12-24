@@ -1,6 +1,10 @@
 package com.hezric.sill;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.widget.ImageView;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -75,6 +79,19 @@ public final class Expressive {
         d.setColor(color(c, role));
         d.setCornerRadius(dp(c, 32));
         return d;
+    }
+
+    private static RippleDrawable ripple(Context c, Drawable content, Drawable mask) {
+        int ink = color(c, R.color.sill_ink);
+        return new RippleDrawable(ColorStateList.valueOf((ink & 0xffffff) | 0x20000000), content, mask);
+    }
+
+    static Drawable circleRipple(Context c, int role, int inset) {
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(color(c, role == 0 ? R.color.sill_ink : role));
+        if (role == 0) return ripple(c, null, circle);
+        return new InsetDrawable(ripple(c, circle, null), dp(c, inset));
     }
 
     private static void pop(View v) {
@@ -184,10 +201,7 @@ public final class Expressive {
         b.setStateListAnimator(null);
         b.setElevation(0);
         b.setPaddingRelative(dp(c, 10), 0, dp(c, 10), 0);
-        int primary = color(c, R.color.sill_primary);
-        b.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf((primary & 0xffffff) | 0x20000000), null,
-                pill(c, R.color.sill_primary)));
+        b.setBackground(ripple(c, null, pill(c, R.color.sill_ink)));
         return b;
     }
 
@@ -418,24 +432,122 @@ public final class Expressive {
         AlertDialog.Builder dialog = new AlertDialog.Builder(c).setTitle(title).setMessage(message)
                 .setPositiveButton(close, null);
         if (action != null) dialog.setNeutralButton(actionLabel, (d, which) -> action.run());
-        return dialog.show();
+        AlertDialog notice = dialog.show();
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL}) {
+            Button button = notice.getButton(which);
+            if (button != null) {
+                button.setBackground(ripple(c, null, pill(c, R.color.sill_ink)));
+                button.setTextColor(color(c, R.color.sill_primary));
+            }
+        }
+        return notice;
     }
 
     public static AlertDialog aboutDialog(Context c, CharSequence app, CharSequence version,
                                          CharSequence subtitle, String repository, CharSequence githubLabel,
                                          CharSequence close, CharSequence noBrowser) {
+        // Keep the original return type while replacing the platform content after creation.
+        AboutDialog dialog = new AboutDialog(c);
+        dialog.create();
+        showAbout(c, dialog, app, version, subtitle, 0, null, null, repository, githubLabel, close, noBrowser);
+        return dialog;
+    }
+
+    private static final class AboutDialog extends AlertDialog {
+        Button repositoryButton;
+
+        AboutDialog(Context c) {
+            super(c, android.R.style.Theme_Material_NoActionBar);
+        }
+
+        @Override public Button getButton(int which) {
+            return which == BUTTON_NEUTRAL ? repositoryButton : super.getButton(which);
+        }
+    }
+
+    public static Dialog aboutSheet(Context c, CharSequence app, CharSequence version, CharSequence subtitle,
+                                    int iconRes, CharSequence signature, CharSequence traits,
+                                    String repository, CharSequence close, CharSequence noBrowser) {
+        return showAbout(c, null, app, version, subtitle, iconRes, signature, traits,
+                repository, null, close, noBrowser);
+    }
+
+    private static Dialog showAbout(Context c, AboutDialog legacy, CharSequence app, CharSequence version,
+                                    CharSequence subtitle, int iconRes, CharSequence signature, CharSequence traits,
+                                    String repository, CharSequence linkLabel, CharSequence close, CharSequence noBrowser) {
         URI url = URI.create(repository);
         if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null)
             throw new IllegalArgumentException("Expected an HTTPS repository URL");
-        return new AlertDialog.Builder(c).setTitle(app + "  " + version).setMessage(subtitle)
-                .setPositiveButton(close, null)
-                .setNeutralButton(githubLabel, (dialog, which) -> {
-                    try {
-                        c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository)));
-                    } catch (ActivityNotFoundException missing) {
-                        Toast.makeText(c, noBrowser, Toast.LENGTH_SHORT).show();
-                    }
-                }).show();
+        LinearLayout sheet = new LinearLayout(c);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        Dialog dialog = legacy;
+        if (legacy == null) dialog = AdaptiveScreen.makeSheet(sheet, null, close, false);
+        else AdaptiveScreen.configureSheet(legacy, sheet, null, close, false);
+
+        int gap = dp(c, 20), small = dp(c, 8);
+        LinearLayout body = row(sheet);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(gap, 0, gap, 0);
+        if (iconRes != 0) {
+            ImageView emblem = new ImageView(c);
+            emblem.setImageResource(iconRes);
+            emblem.setBackground(pill(c, R.color.sill_tonal));
+            int pad = dp(c, 12);
+            emblem.setPadding(pad, pad, pad, pad);
+            body.addView(emblem, dp(c, 88), dp(c, 88));
+        }
+        TextView name = title(body, app);
+        name.setGravity(Gravity.CENTER);
+        name.setTextSize(24);
+        name.setPadding(0, small, 0, small);
+        TextView tag = text(body, version, 13, R.color.sill_on_tonal);
+        tag.setBackground(pill(c, R.color.sill_tonal));
+        tag.setPadding(dp(c, 12), small / 2, dp(c, 12), small / 2);
+        TextView summary = text(body, subtitle, 14, R.color.sill_ink_variant);
+        summary.setGravity(Gravity.CENTER);
+        summary.setPadding(0, dp(c, 12), 0, gap);
+        if (signature != null || traits != null) {
+            LinearLayout maker = row(body);
+            maker.setOrientation(LinearLayout.VERTICAL);
+            maker.setGravity(Gravity.CENTER_HORIZONTAL);
+            GradientDrawable card = pill(c, R.color.sill_card);
+            card.setCornerRadius(gap);
+            maker.setBackground(card);
+            maker.setPadding(small, dp(c, 16), small, dp(c, 16));
+            if (signature != null) text(maker, signature, 16, R.color.sill_ink).setGravity(Gravity.CENTER);
+            if (traits != null) {
+                TextView detail = text(maker, traits, 14, R.color.sill_ink_variant);
+                detail.setGravity(Gravity.CENTER);
+                detail.setPadding(0, small / 2, 0, 0);
+            }
+            ((LinearLayout.LayoutParams) maker.getLayoutParams()).bottomMargin = dp(c, 12);
+        }
+        Button link = action(body, linkLabel == null ? url.getRawAuthority() + url.getRawPath() : linkLabel);
+        link.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        link.setBackground(ripple(c, pill(c, R.color.sill_tonal), null));
+        link.setTextColor(color(c, R.color.sill_on_tonal));
+        link.setPadding(gap, small, gap, small);
+        link.setCompoundDrawablePadding(small);
+        link.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(c, R.drawable.sill_github, R.color.sill_on_tonal),
+                null, icon(c, R.drawable.sill_external, R.color.sill_on_tonal), null);
+        if (legacy != null) legacy.repositoryButton = link;
+        link.setOnClickListener(v -> {
+            try {
+                c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository)));
+            } catch (ActivityNotFoundException missing) {
+                Toast.makeText(c, noBrowser, Toast.LENGTH_SHORT).show();
+            }
+            if (legacy != null) legacy.dismiss();
+        });
+        dialog.show();
+        return dialog;
+    }
+
+    private static Drawable icon(Context c, int res, int role) {
+        Drawable icon = c.getDrawable(res).mutate();
+        icon.setTint(color(c, role));
+        return icon;
     }
 
     private static void cardRow(LinearLayout line, boolean first, boolean last) {
@@ -456,11 +568,12 @@ public final class Expressive {
         LinearLayout about = new SettingsRow(c, aboutLabel);
         group.addView(about, MATCH_PARENT, WRAP_CONTENT);
         cardRow(about, false, true);
-        text(about, version, 14, R.color.sill_ink_variant);
+        TextView detail = text(about, version, 14, R.color.sill_ink_variant);
+        detail.setCompoundDrawablePadding(dp(c, 4));
+        detail.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
+                icon(c, R.drawable.sill_chevron, R.color.sill_ink_variant), null);
         about.setOnClickListener(v -> showAbout.run());
-        int ink = color(c, R.color.sill_ink);
-        about.setForeground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf((ink & 0xffffff) | 0x18000000), null, null));
+        about.setForeground(ripple(c, null, null));
         about.setClipToOutline(true);
         parent.addView(group, MATCH_PARENT, WRAP_CONTENT);
         return group;
@@ -511,7 +624,6 @@ public final class Expressive {
             this.max = max;
             LinearLayout steps = row(this);
             steps.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            steps.setBackground(pill(c, R.color.sill_lowest));
             minus = action(steps, "−");
             number = text(steps, "", 16, R.color.sill_ink);
             number.setMinWidth(dp(c, 32));
@@ -521,6 +633,10 @@ public final class Expressive {
             minus.setContentDescription(label + " −");
             plus.setContentDescription(label + " +");
             for (Button button : new Button[] {minus, plus}) {
+                button.setLayoutParams(new LayoutParams(dp(c, 48), dp(c, 48)));
+                button.setBackground(circleRipple(c, R.color.sill_tonal, 8));
+                button.setPadding(0, 0, 0, 0);
+                button.setTextColor(color(c, R.color.sill_on_tonal));
                 button.setTextSize(20);
                 button.setOnClickListener(v -> {
                     if (!v.isEnabled()) return;

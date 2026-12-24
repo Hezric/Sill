@@ -19,6 +19,8 @@ public class WindowInsets {
         private Type() {
         }
 
+        public static int displayCutout() { return 128; }
+
         public static int systemBars() {
             return 7;
         }
