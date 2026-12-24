@@ -15,6 +15,12 @@ With the SDK and Python prepared as in [build from source](CONTRIBUTING.md#build
 
 Update the corresponding contract and its boundary tests together. Keep application-specific behavior in consumers.
 
+## Red lines
+
+Only the owner's explicit request or approval of a specific revision authorizes changes to protected principles, authorization boundaries, or their enforcement gates. Ordinary development, fixes, upgrades, and migrations do not grant that authorization; never silently weaken or bypass them.
+
+Keep the core independent of privileged adapters, preserve validated settings and the last valid state on failure, and maintain one adaptive reading order. The authoritative details and enforcement live in [contracts](docs/features/contracts.md), [design](DESIGN.md), and the [rubric](.config/truing/rubric.yaml). Resolve conflicts explicitly before affected work.
+
 ## Public collaboration
 
 Public source, issues, PRs, commits, and documentation are English; `README.zh-CN.md` is the synchronized Chinese version of authoritative `README.md`, phrased natively rather than translated literally. The README and the GitHub About description keep a literary, humane voice; commands, options, and facts stay exact.

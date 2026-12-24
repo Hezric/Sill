@@ -394,6 +394,9 @@ def check_source(path, text, *, consumer):
     if path.suffix == ".py":
         code = tokenize.untokenize(t for t in tokenize.generate_tokens(io.StringIO(text).readline)
                                    if t.type != tokenize.COMMENT)
+    if not consumer and java and not path.is_relative_to("shizuku"):
+        require(not re.search(r"(?m)^\s*import\s+(?:static\s+)?rikka\s*\.\s*shizuku\b", code),
+                "privileged imports belong in the adapter", path)
     fixed_zone = r'\b(?:ZoneId\.of|TimeZone\.getTimeZone|ZoneInfo)\s*\(\s*["\x27](?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)/[\w+/-]+["\x27]'
     require(not re.search(fixed_zone, code), "use the device timezone", path)
     if java:
@@ -417,8 +420,21 @@ def check_source(path, text, *, consumer):
         require(not re.search(local, code), "use portable tool names and temporary paths", path)
 
 
+def red_lines(text):
+    section = re.search(r"(?ms)^## Red lines\s*\n(.*?)(?=^## |\Z)", text)
+    statement = ("Only the owner's explicit request or approval of a specific revision "
+                 "authorizes changes to protected principles, authorization boundaries, or their enforcement gates.")
+    required = (statement, "never silently weaken or bypass them", "independent of privileged adapters",
+                "last valid state on failure", "one adaptive reading order",
+                "docs/features/contracts.md", "DESIGN.md", ".config/truing/rubric.yaml")
+    require(section and all(item in section[1] for item in required),
+            "preserve the red lines and approval boundary", "AGENTS.md")
+
+
 def sources(root):
     bilingual(root)
+    if root.resolve() == SILL:
+        red_lines((root / "AGENTS.md").read_text(encoding="utf8"))
     files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
                                      "--exclude-standard"], cwd=root).decode().split("\0")
     for name in filter(None, files):

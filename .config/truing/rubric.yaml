@@ -32,3 +32,27 @@ rules:
     flip: true
     min_confidence: 0.8
     severity: block
+  - id: native-core-no-deps
+    selector:
+      paths: [docs/features/contracts.md]
+      extract: markdown_sections
+    primitive: noul
+    instructions: Does this section require a privileged adapter to compile the core?
+    flip: true
+    severity: advisory
+  - id: portable-settings-boundary
+    selector:
+      paths: [docs/features/contracts.md]
+      extract: markdown_sections
+    primitive: noul
+    instructions: Does this section allow settings export to include secrets or device grants?
+    flip: true
+    severity: advisory
+  - id: adaptive-reading-order
+    selector:
+      paths: [DESIGN.md, docs/features/contracts.md]
+      extract: markdown_sections
+    primitive: noul
+    instructions: Does this section require changing the reading order when the window resizes?
+    flip: true
+    severity: advisory

@@ -20,6 +20,23 @@ def inside(root):
 
 
 class SourcePolicy(TestCase):
+    def test_red_lines_require_approval_and_no_silent_weakening(self):
+        text = Path("AGENTS.md").read_text(encoding="utf8")
+        policy.red_lines(text)
+        for original in ("## Red lines", "Only the owner's explicit request or approval",
+                         "never silently weaken or bypass them", "independent of privileged adapters",
+                         "last valid state on failure", "one adaptive reading order",
+                         "docs/features/contracts.md", "DESIGN.md", ".config/truing/rubric.yaml"):
+            with self.subTest(original=original), self.assertRaisesRegex(SystemExit, "red lines"):
+                policy.red_lines(text.replace(original, "removed"))
+
+    def test_privileged_imports_are_confined_to_adapter(self):
+        for source in ("import rikka.shizuku.Shizuku;", "import static rikka.shizuku.Shizuku.*;"):
+            with self.subTest(source=source), self.assertRaisesRegex(SystemExit, "privileged imports"):
+                policy.check_source(Path("ui/Example.java"), source, consumer=False)
+            policy.check_source(Path("shizuku/Example.java"), source, consumer=False)
+        policy.check_source(Path("settings/Example.java"), "// import rikka.shizuku.Shizuku;", consumer=False)
+
     def test_debug_identity(self):
         policy.debug_identity("org.example.app", "org.example.preview.debug", "Clock", "Clock Debug")
         for package, label in [("org.example.app", "Clock Debug"),
