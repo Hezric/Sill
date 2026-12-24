@@ -78,6 +78,28 @@ class EmulatorTest(unittest.TestCase):
                 em.down(adb, "Demo")
             self.assertNotIn("kill", str(adb.call_args_list))
 
+    def test_status_windows_line_endings(self):
+        serial = "emulator-5580"
+        outputs = ["List of devices attached\n" + serial + "\tdevice",
+                   "SillQA\nOK", "GLES: Google, Test GPU, OpenGL ES 3.2", "123 456"]
+        script = "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
+        for ending in (b"\n", b"\r\n", b"\r\r\n"):
+            with self.subTest(ending=ending):
+                responses = iter(outputs)
+
+                def adb(*parts):
+                    data = next(responses).encode().replace(b"\n", ending) + ending + ending
+                    return em.run(sys.executable, "-c", script, data.hex())
+
+                result = em.operate(self.spec, Mock(command="status"), self.root, adb)
+                self.assertEqual(result, {"avd": "SillQA", "serial": serial,
+                                          "gpu_renderer": "Test GPU", "shizuku_running": True})
+                path = "/data/app/~~abc==/moe.shizuku.privileged.api-123=="
+                data = ("package:" + path + "/base.apk").encode() + ending + ending
+                output = em.run(sys.executable, "-c", script, data.hex())
+                self.assertEqual(em.starter(output, self.spec["system_image"]),
+                                 path + "/lib/x86_64/libshizuku.so")
+
     def test_digest(self):
         item = self.spec["provisions"][0]
         (self.root / (item["sha256"] + ".apk")).write_bytes(b"corrupt")

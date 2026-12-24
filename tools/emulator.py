@@ -83,11 +83,13 @@ def validate(spec, design=None):
 
 
 def run(*args, stdin="", timeout=60):
-    result = subprocess.run(args, input=stdin, capture_output=True, encoding="utf8",
-                            errors="replace", timeout=timeout)
+    result = subprocess.run(args, input=stdin.replace("\n", os.linesep).encode("utf8"),
+                            capture_output=True, timeout=timeout)
+    stdout = result.stdout.replace(b"\r\r\n", b"\r\n").decode("utf8", errors="replace")
     if result.returncode:
-        raise RuntimeError(f"{args[0]} failed: {result.stderr or result.stdout}")
-    return result.stdout.strip()
+        error = (result.stderr or result.stdout).decode("utf8", errors="replace")
+        raise RuntimeError(f"{args[0]} failed: {error}")
+    return stdout.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
 def tool(root, folder, name):
