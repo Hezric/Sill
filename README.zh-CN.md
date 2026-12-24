@@ -57,3 +57,4 @@ python -B check.py
 
 - [设计规范](DESIGN.md) — 阅读顺序、视觉层次与无障碍体验。
 - [接口与构建契约](docs/features/contracts.md) — 视图接口、[设置格式与校验边界](docs/features/contracts.md#l3--settings)、可选通道，以及 [SDK 与离线验证环境](docs/features/contracts.md#l4--build)。
+- [折叠屏模拟器](docs/emulator.md) — 在两种窗口宽度下验收，可选装 Shizuku。

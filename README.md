@@ -62,3 +62,4 @@ python -B check.py
 
 - [Design guide](DESIGN.md) — reading order, visual hierarchy and accessibility.
 - [Interface & build contract](docs/features/contracts.md) — view APIs, [settings format and validation](docs/features/contracts.md#l3--settings), optional transports, and [SDK / offline check setup](docs/features/contracts.md#l4--build).
+- [Foldable emulator](docs/emulator.md) — run both window sizes with optional Shizuku.

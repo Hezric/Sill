@@ -1,0 +1,48 @@
+# Foldable emulator
+
+Use Python 3.11+ and a standard Android SDK with command-line tools,
+platform-tools, the emulator, Java and accepted image licenses. Set
+`ANDROID_SDK_ROOT` or `ANDROID_HOME`, in that order, or pass `--sdk DIR`
+to any device command. Enable host virtualization and GPU acceleration.
+
+```sh
+python tools/emulator.py validate qa/emulator.json --design-md DESIGN.md
+python tools/emulator.py up qa/emulator.json --cores 4 --memory 4096 --port 5580 --json
+python tools/emulator.py status qa/emulator.json --json
+python tools/emulator.py down qa/emulator.json
+```
+
+In a consuming checkout, copy the [example](../qa/emulator.json), choose
+a dedicated AVD name and invoke `vendor/sill/tools/emulator.py` with your
+spec. The [validator](../tools/emulator.py) defines version 1. Unknown
+fields and duplicate keys fail. Validation is offline.
+
+- `name` uses ASCII letters, digits, underscores and hyphens, starting with
+  a letter or digit. Use a unique name per image and serialize operations.
+  `system_image` is the SDK package ID. Select an ABI compatible with the
+  host (use `arm64-v8a` on Apple silicon). Missing images download on first use.
+- `display` gives the open pixel width and height, shared DPI and a folded
+  rectangle starting at the top left. Width in dp equals pixels × 160 / DPI.
+  `--design-md` checks both widths against [QA widths](../DESIGN.md#look-and-feel).
+- `resources` sets inclusive CPU and RAM bounds and the data partition size
+  in GiB. Defaults use the minima. Choose an even console port or omit it
+  for automatic allocation. Startup defaults to `--no-window`. Use `--window`
+  for interactive folding. Reuse requires the same
+  image, display configuration and any requested port. CPU, RAM and window
+  overrides take effect on the next cold start.
+- `gpu` defaults to `hardware-required`. Every up checks the runtime hardware
+  file and SurfaceFlinger, including on reuse. For software-only CI, explicitly
+  pass `--allow-software-gpu`. A failed check never shuts down a reused AVD.
+- Omit `provisions` to skip Shizuku. The example installs an official release
+  after SHA-256 verification and starts its shell daemon. Review the URL and
+  digest before use. Cache files live under `~/.cache/sill` or `--cache-dir DIR`
+  outside the checkout. Pass `--apk FILE` to install a trusted app afterward.
+  No app grants are issued.
+- Optional `settings` apply on every up. Set `night` to `yes`, `no` or `auto`,
+  `font_scale` to 0.5–2 and animation scales listed in `SCALES` to 0–10.
+
+Status reads the exact online AVD only. JSON reports `avd`, `serial` (null
+when offline), `gpu_renderer` and `shizuku_running`. Up adds `reused`.
+Down requests shutdown of a unique matching instance and preserves its data.
+Errors go to stderr with nonzero exit. Run the [offline suite](../tests/emulator/check.py)
+with `python -B tests/emulator/check.py`.

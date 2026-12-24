@@ -22,6 +22,8 @@ in dialogs. Show success only after a change has been saved.
 
 ## Look and feel
 
+QA widths: 360dp / 680dp
+
 Inspect both themes on a narrow and an open window. Tune the composition at
 100% text size. At ordinary comfort sizes (115–125%), let labels wrap and
 actions stack without clipping or crashes. Check keyboard and TalkBack
