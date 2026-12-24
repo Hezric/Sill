@@ -1,6 +1,12 @@
 package com.hezric.sill;
 
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+import java.net.URI;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -406,9 +412,141 @@ public final class Expressive {
         return bar;
     }
 
+    public static AlertDialog shizukuNotice(Context c, CharSequence title, CharSequence message,
+                                             CharSequence close, CharSequence actionLabel, Runnable action) {
+        if ((actionLabel == null) != (action == null)) throw new IllegalArgumentException("Incomplete action");
+        AlertDialog.Builder dialog = new AlertDialog.Builder(c).setTitle(title).setMessage(message)
+                .setPositiveButton(close, null);
+        if (action != null) dialog.setNeutralButton(actionLabel, (d, which) -> action.run());
+        return dialog.show();
+    }
+
+    public static AlertDialog aboutDialog(Context c, CharSequence app, CharSequence version,
+                                         CharSequence subtitle, String repository, CharSequence githubLabel,
+                                         CharSequence close, CharSequence noBrowser) {
+        URI url = URI.create(repository);
+        if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null)
+            throw new IllegalArgumentException("Expected an HTTPS repository URL");
+        return new AlertDialog.Builder(c).setTitle(app + "  " + version).setMessage(subtitle)
+                .setPositiveButton(close, null)
+                .setNeutralButton(githubLabel, (dialog, which) -> {
+                    try {
+                        c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(repository)));
+                    } catch (ActivityNotFoundException missing) {
+                        Toast.makeText(c, noBrowser, Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+    }
+
+    private static void cardRow(LinearLayout line, boolean first, boolean last) {
+        Context c = line.getContext();
+        groupSurface(line, first, last);
+        line.setMinimumHeight(dp(c, 54));
+        line.setPaddingRelative(dp(c, 13), 0, dp(c, 13), 0);
+        if (!first) ((LinearLayout.LayoutParams) line.getLayoutParams()).topMargin = dp(c, 2);
+    }
+
+    public static LinearLayout footer(ViewGroup parent, CharSequence backupLabel, CharSequence importLabel,
+                                      Runnable restore, CharSequence exportLabel, Runnable export,
+                                      CharSequence aboutLabel, CharSequence version, Runnable showAbout) {
+        Context c = parent.getContext();
+        LinearLayout group = new LinearLayout(c);
+        group.setOrientation(LinearLayout.VERTICAL);
+        cardRow(backup(group, backupLabel, importLabel, restore, exportLabel, export), true, false);
+        LinearLayout about = new SettingsRow(c, aboutLabel);
+        group.addView(about, MATCH_PARENT, WRAP_CONTENT);
+        cardRow(about, false, true);
+        text(about, version, 14, R.color.sill_ink_variant);
+        about.setOnClickListener(v -> showAbout.run());
+        int ink = color(c, R.color.sill_ink);
+        about.setForeground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf((ink & 0xffffff) | 0x18000000), null, null));
+        about.setClipToOutline(true);
+        parent.addView(group, MATCH_PARENT, WRAP_CONTENT);
+        return group;
+    }
+
+    public static StepperRow stepperRow(LinearLayout parent, CharSequence label, int min, int max,
+                                        int value, boolean first, boolean last, IntConsumer changed) {
+        ControlRules.validate(min, max, value);
+        StepperRow line = new StepperRow(parent.getContext(), label, min, max, value, changed);
+        parent.addView(line, MATCH_PARENT, WRAP_CONTENT);
+        cardRow(line, first, last);
+        return line;
+    }
+
+    private static class SettingsRow extends LinearLayout {
+        SettingsRow(Context c, CharSequence label) {
+            super(c);
+            setGravity(Gravity.CENTER_VERTICAL);
+            stretch(text(this, label, 16, R.color.sill_ink));
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int needed = getPaddingLeft() + getPaddingRight();
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                child.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+                needed += child.getMeasuredWidth();
+            }
+            boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                    && needed > MeasureSpec.getSize(widthSpec);
+            setOrientation(stack ? VERTICAL : HORIZONTAL);
+            LayoutParams caption = (LayoutParams) getChildAt(0).getLayoutParams();
+            caption.width = stack ? MATCH_PARENT : 0;
+            caption.weight = stack ? 0 : 1;
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    public static final class StepperRow extends SettingsRow {
+        private final int min, max;
+        private final Button minus, plus;
+        private final TextView number;
+        private int value;
+
+        private StepperRow(Context c, CharSequence label, int min, int max, int initial, IntConsumer changed) {
+            super(c, label);
+            this.min = min;
+            this.max = max;
+            LinearLayout steps = row(this);
+            steps.setLayoutParams(new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            steps.setBackground(pill(c, R.color.sill_lowest));
+            minus = action(steps, "−");
+            number = text(steps, "", 16, R.color.sill_ink);
+            number.setMinWidth(dp(c, 32));
+            number.setGravity(Gravity.CENTER);
+            number.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            plus = action(steps, "+");
+            minus.setContentDescription(label + " −");
+            plus.setContentDescription(label + " +");
+            for (Button button : new Button[] {minus, plus}) {
+                button.setTextSize(20);
+                button.setOnClickListener(v -> {
+                    if (!v.isEnabled()) return;
+                    setValue(value + (v == plus ? 1 : -1));
+                    changed.accept(value);
+                });
+            }
+            setValue(initial);
+        }
+
+        /** Bind restored state without reporting a user change. */
+        public void setValue(int next) {
+            ControlRules.validate(min, max, next);
+            value = next;
+            number.setText(Integer.toString(next));
+            minus.setEnabled(next > min);
+            plus.setEnabled(next < max);
+            minus.setAlpha(next > min ? 1f : .35f);
+            plus.setAlpha(next < max ? 1f : .35f);
+        }
+    }
+
     public static LinearLayout backup(ViewGroup parent, CharSequence label, CharSequence importLabel,
                                       Runnable restore, CharSequence exportLabel, Runnable export) {
-        LinearLayout line = labeledRow(parent, label, 16);
+        LinearLayout line = new SettingsRow(parent.getContext(), label);
+        parent.addView(line, MATCH_PARENT, WRAP_CONTENT);
         action(line, importLabel).setOnClickListener(v -> restore.run());
         action(line, exportLabel).setOnClickListener(v -> export.run());
         return line;

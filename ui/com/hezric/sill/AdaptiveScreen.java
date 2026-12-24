@@ -189,6 +189,16 @@ public final class AdaptiveScreen extends LinearLayout {
         return scroll;
     }
 
+    /** Call once after the last setting, then append the footer to the returned column. */
+    public LinearLayout pinFooter() {
+        Context c = getContext();
+        settings.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
+        // Align with the visible bottom of a primary button inside its touch target.
+        settings.setPaddingRelative(settings.getPaddingStart(), 0, settings.getPaddingEnd(), Expressive.dp(c, 16));
+        settings.addView(new android.widget.Space(c), new LayoutParams(MATCH_PARENT, Expressive.dp(c, 12), 1));
+        return settings;
+    }
+
     public boolean isSplit() {
         return split;
     }

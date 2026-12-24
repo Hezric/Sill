@@ -24,6 +24,11 @@ public class LinearLayout extends ViewGroup {
 
     public static class LayoutParams extends ViewGroup.MarginLayoutParams {
         public int gravity;
+        public float weight;
+        public LayoutParams(int width, int height, float weight) {
+            super(width, height);
+            this.weight = weight;
+        }
 
         public LayoutParams(int width, int height) {
             super(width, height);

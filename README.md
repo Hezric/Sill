@@ -60,5 +60,5 @@ python -B check.py
 
 ## Go deeper
 
-- [Design guide](DESIGN.md) — layout tokens, reading order, color roles, and accessibility rules.
+- [Design guide](DESIGN.md) — reading order, visual hierarchy and accessibility.
 - [Interface & build contract](docs/features/contracts.md) — view APIs, [settings format and validation](docs/features/contracts.md#l3--settings), optional transports, and [SDK / offline check setup](docs/features/contracts.md#l4--build).

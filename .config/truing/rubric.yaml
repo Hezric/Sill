@@ -16,3 +16,19 @@ rules:
     flip: true
     min_confidence: 0.8
     severity: block
+  - id: settings-contract
+    selector:
+      paths: ["docs/features/contracts.md"]
+      extract: whole_file
+    primitive: choice
+    instructions: |
+      Does this passage explicitly contradict any of these requirements?
+      Equal panes from 600dp, 48dp step targets, shared palette roles, matching grouped Backup and About labels, Shizuku notices in dialogs, strict versioned backup allowlists.
+      Judge only claims made here. Other sections cover other requirements.
+    criteria:
+      compliant: Consistent or unrelated passage.
+      violation: An explicit instruction contradicts a listed requirement.
+    violation_options: [violation]
+    flip: true
+    min_confidence: 0.8
+    severity: block

@@ -33,4 +33,10 @@ public class Context {
     public Context getApplicationContext() {
         throw new AssertionError("Children must use the parent's themed context");
     }
+    public Intent started;
+    public boolean browser = true;
+    public void startActivity(Intent intent) {
+        if (!browser) throw new ActivityNotFoundException();
+        started = intent;
+    }
 }

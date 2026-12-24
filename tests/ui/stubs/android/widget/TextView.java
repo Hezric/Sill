@@ -72,4 +72,7 @@ public class TextView extends View {
     public void setTextIsSelectable(boolean selectable) {
         textIsSelectable = selectable;
     }
+    public String features;
+    public void setFontFeatureSettings(String value) { features = value; }
+    public void setLetterSpacing(float spacing) {}
 }

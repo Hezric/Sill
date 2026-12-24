@@ -269,6 +269,16 @@ def check_sheet_actions():
     ui = ROOT / "ui/com/hezric/sill"
     sheet = (ui / "AdaptiveScreen.java").read_text(encoding="utf8")
     expressive = (ui / "Expressive.java").read_text(encoding="utf8")
+    check(sheet.count("new LayoutParams(0, MATCH_PARENT, 1)") == 2 and "ControlRules.split(" in sheet,
+          "equal panes use the tested width breakpoint")
+    check("settings.getPaddingEnd(), Expressive.dp(c, 16)" in sheet,
+          "footer aligns with the 20dp inset minus the primary drawable's 4dp inset")
+    check("panel = scroll(right)" in sheet and "(wide ? right : sheet).addView(settings)" in sheet
+          and "scroll.setFillViewport(true)" in sheet and "scroll.addView(child, MATCH_PARENT, WRAP_CONTENT)" in sheet
+          and "settings.setLayoutParams(new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1))" in sheet
+          and "new android.widget.Space(c), new LayoutParams(MATCH_PARENT, Expressive.dp(c, 12), 1)" in sheet,
+          "footer fills spare height inside the scrolling pane")
+    check("android.permission.INTERNET" not in (ROOT / "AndroidManifest.xml").read_text(), "external browser only")
     check("sheet.addView(header, MATCH_PARENT, WRAP_CONTENT)" in sheet, "sheet header fills pane")
     check("header.addView(close, target, target)" in sheet and "target = Expressive.dp(c, 48)" in sheet,
           "close uses a square 48dp target")
@@ -329,17 +339,20 @@ def main():
         stubs.mkdir()
         stub_sources = sorted((ROOT / "tests" / "ui" / "stubs").rglob("*.java"))
         run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
-            "-d", stubs, *stub_sources)
+            "-cp", tools["android_jar"], "-d", stubs, *stub_sources)
         test_classes = work / "test-classes"
         test_classes.mkdir()
         run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
-            "-cp", os.pathsep.join([str(classes), str(stubs)]),
+            "-cp", os.pathsep.join([str(classes), str(stubs), str(tools["android_jar"])]),
             "-d", test_classes, *(ROOT / "tests" / "ui").glob("*Test.java"))
         run(tools["java"], "-ea", "-cp", os.pathsep.join([str(test_classes), str(classes)]),
             "com.hezric.sill.ControlTest")
         run(tools["java"],
-            "-cp", os.pathsep.join([str(test_classes), str(classes), str(stubs)]),
+            "-cp", os.pathsep.join([str(test_classes), str(classes), str(stubs), str(tools["android_jar"])]),
             "ComponentsTest")
+        run(tools["java"], "-ea", "-cp",
+            os.pathsep.join(map(str, [test_classes, classes, stubs, tools["android_jar"]])),
+            "SettingsViewsTest")
     print("Sill UI checks passed")
 
 

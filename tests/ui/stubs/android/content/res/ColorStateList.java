@@ -6,4 +6,5 @@ public class ColorStateList {
     public ColorStateList(int resourceId) {
         this.resourceId = resourceId;
     }
+    public static ColorStateList valueOf(int color) { return new ColorStateList(color); }
 }

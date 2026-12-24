@@ -70,4 +70,7 @@ public class ViewGroup extends View {
             super(width, height);
         }
     }
+    public void addView(View child, int width, int height) {
+        addView(child, new android.widget.LinearLayout.LayoutParams(width, height));
+    }
 }

@@ -160,4 +160,22 @@ public class View {
         }
         return null;
     }
+    public interface OnClickListener { void onClick(View v); }
+    public OnClickListener click;
+    public boolean enabled = true;
+    public int minimumHeight;
+    public Drawable foreground;
+    public void setOnClickListener(OnClickListener listener) { click = listener; }
+    public void setEnabled(boolean state) { enabled = state; }
+    public boolean isEnabled() { return enabled; }
+    public void setAlpha(float alpha) {}
+    public void setMinimumHeight(int height) { minimumHeight = height; }
+    public void setMinimumWidth(int width) {}
+    public void setLayoutParams(ViewGroup.LayoutParams params) { layoutParams = params; }
+    public void setForeground(Drawable drawable) { foreground = drawable; }
+    public void setClipToOutline(boolean clip) {}
+    public void setElevation(float elevation) {}
+    public void setStateListAnimator(android.animation.StateListAnimator animator) {}
+    public void setAccessibilityLiveRegion(int mode) {}
+    public android.content.res.Resources getResources() { return context.resources; }
 }

@@ -16,4 +16,5 @@ public class Resources {
         }
         return size;
     }
+    public android.util.DisplayMetrics getDisplayMetrics() { return new android.util.DisplayMetrics(); }
 }

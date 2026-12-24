@@ -1,4 +1,4 @@
-# v0.2.0 source contract
+# Sill source contract
 
 This revision supplies the native components, settings codec and optional transports.
 The sample manifest exists only for link tests. No permission or receiver is
@@ -37,11 +37,14 @@ Use the simple shell above for a standalone list.
 AdaptiveScreen screen = new AdaptiveScreen(root, settingsTitle, closeLabel);
 Expressive.title(screen.stage, subject);
 Expressive.segments(screen.primary, modes, selectedIndex, this::selectMode);
-Expressive.stepper(screen.settings, countLabel, 1, 32, count, this::saveCount);
+Expressive.StepperRow counter = Expressive.stepperRow(
+        screen.settings, countLabel, 1, 32, count, true, true, this::saveCount);
+Expressive.footer(screen.pinFooter(), backupLabel, importLabel, this::restore,
+        exportLabel, this::export, aboutLabel, version, this::showAbout);
 settingsButton.setOnClickListener(v -> screen.openSettings());
 ```
 
-Read isSplit() after layout. In wide mode openSettings() scrolls the panel.
+Read isSplit() after layout. At 600dp the window divides into equal panes. In wide mode openSettings() scrolls the panel.
 Activity-backed shells request the fastest same-resolution mode on attachment
 or resize. An absent display leaves the window unchanged. settingsAction()
 pairs a compact gear with a wide heading. openPanel() presents an independent
@@ -64,7 +67,29 @@ to the feature whenever binding, including after a confirmed grant or revocation
 Pass null for an unset preference and save only explicit switch changes.
 Use Expressive.action for a trailing text action with a 48dp minimum target. Without a grant, a text action initiates authorization through the request callback. Rebind from the verified result.
 Rendering never requests permission or writes a preference.
-Adaptive overlays occupy the trailing pane in split mode. Expressive.color resolves the optional BluePalette roles documented in DESIGN.md.
+Adaptive overlays occupy the trailing pane in split mode. Activities implementing
+Expressive.BluePalette opt into calibrated roles for blue wallpaper accents.
+
+### Settings rows and notices
+
+Call pinFooter() once after populating settings. The weighted gap uses spare
+pane height and collapses to 12dp as the pane fills. footer() pairs Backup
+and About with matching medium labels and a 2dp seam. Supply a callback to
+show aboutDialog(context, app, version, subtitle, repository, githubLabel, close, noBrowser).
+Pass a trusted HTTPS repository URL without credentials. Only the GitHub
+button launches an external viewer. A missing handler shows the supplied
+notice. No Internet permission is needed.
+
+Use shizukuNotice(context, title, message, close, actionLabel, action) for
+unavailable, stopped or denied access. Supply both action arguments or
+pass null for both. Both helpers show and return an AlertDialog using the
+activity context. The host owns localized copy and permission requests.
+
+stepperRow() uses the same bounds as stepper() with just two 48dp actions
+and a tabular value. The first and last flags select group corners. A tap
+reports one step, with each action disabled at its limit. Call setValue()
+to restore state silently. [SettingsViewsTest](../../tests/ui/SettingsViewsTest.java)
+checks the rows, callbacks, bounds and dialog actions.
 
 ## L3 · Settings
 
