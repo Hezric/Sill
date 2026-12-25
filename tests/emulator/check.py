@@ -22,8 +22,8 @@ class EmulatorTest(unittest.TestCase):
         self.spec = json.loads(SPEC.read_text())
 
     def test_contract(self):
-        subprocess.run([sys.executable, "-B", "tools/emulator.py", "validate", SPEC,
-                        "--design-md", DESIGN], check=True)
+        with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC), "--design-md", str(DESIGN)]):
+            em.main()
         for width in range(2036, 2161):
             self.spec["display"]["width"] = width
             if width != 2040:
@@ -87,9 +87,13 @@ class EmulatorTest(unittest.TestCase):
             with self.subTest(ending=ending):
                 responses = iter(outputs)
 
-                def adb(*parts):
+                def fake_run(args, **kwargs):
                     data = next(responses).encode().replace(b"\n", ending) + ending + ending
-                    return em.run(sys.executable, "-c", script, data.hex())
+                    return subprocess.CompletedProcess(args, 0, stdout=data, stderr=b"")
+
+                def adb(*parts):
+                    with patch.object(em.subprocess, "run", side_effect=fake_run):
+                        return em.run("adb", *parts)
 
                 result = em.operate(self.spec, Mock(command="status"), self.root, adb)
                 self.assertEqual(result, {"avd": "SillQA", "serial": serial,

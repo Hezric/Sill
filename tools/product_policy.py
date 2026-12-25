@@ -159,7 +159,37 @@ def parse(path):
     return text, Links(visible)
 
 
-def documents(root, package, private, library=False):
+def git_inventory(root):
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "-c", "-o", "--exclude-standard", "-t"], cwd=root
+    ).decode().split("\0")
+    tracked = []
+    all_files = []
+    for entry in raw:
+        if len(entry) < 3 or entry[1] != " ":
+            continue
+        name = entry[2:]
+        all_files.append(name)
+        if entry[0] != "?":
+            tracked.append(name)
+    return tracked, all_files
+
+
+def _local_state_ignored(root):
+    gitignore = root / ".gitignore"
+    if gitignore.is_file() and not (root / ".local-state/.gitignore").exists():
+        lines = [line.strip() for line in gitignore.read_text(encoding="utf8").splitlines()]
+        if not any(line.startswith("!") for line in lines) and any(
+            line in {".local-state/", "/.local-state/", ".local-state", "/.local-state"}
+            for line in lines
+        ):
+            return True
+    return subprocess.run(
+        ["git", "check-ignore", "-q", ".local-state/probe"], cwd=root
+    ).returncode == 0
+
+
+def documents(root, package, private, library=False, *, tracked=None):
     root = root.resolve()
     pair = "readme-bilingual-pair"
     offline = "offline-package-and-anchors"
@@ -168,22 +198,28 @@ def documents(root, package, private, library=False):
     readmes = [root / "README.md", root / "README.zh-CN.md"]
     patterns = private_patterns() if not private else []
     require(all(p.is_file() for p in readmes), offline if package else pair, root)
+    tracked_files = None
     if not package:
         dependabot(root / ".github/dependabot.yml")
+        tracked_files = (
+            list(tracked)
+            if tracked is not None
+            else [n for n in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0") if n]
+        )
         if not private:
-            ignored = subprocess.run(
-                ["git", "check-ignore", "-q", ".local-state/probe"]
-            )
-            tracked = subprocess.check_output(["git", "ls-files", ".local-state/"])
-            require(ignored.returncode == 0 and not tracked, privacy, ".local-state/")
-            tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
             require(
-                not any(Path(name).name == "verdicts.json" for name in tracked if name),
+                _local_state_ignored(root)
+                and not any(name.startswith(".local-state/") for name in tracked_files),
+                privacy,
+                ".local-state/",
+            )
+            require(
+                not any(Path(name).name == "verdicts.json" for name in tracked_files),
                 privacy, "verdicts.json",
             )
-            for name in tracked if patterns else []:
+            for name in tracked_files if patterns else []:
                 path = root / name
-                if not name or not path.is_file() or path.is_symlink():
+                if not path.is_file() or path.is_symlink():
                     continue
                 data = path.read_bytes()
                 if b"\0" in data:
@@ -244,12 +280,7 @@ def documents(root, package, private, library=False):
             )
     paths = list(readmes)
     if not package:
-        tracked = (
-            subprocess.check_output(["git", "ls-files", "-z", "*.md"])
-            .decode()
-            .split("\0")
-        )
-        paths += [root / name for name in tracked if name and root / name not in docs]
+        paths += [root / name for name in tracked_files if name.endswith(".md") and root / name not in docs]
         if (root / "AGENTS.md").exists() and root / "AGENTS.md" not in paths:
             paths.append(root / "AGENTS.md")
     screenshots = {p: set() for p in readmes}
@@ -388,11 +419,12 @@ def check_source(path, text, *, consumer):
         return
     if path.suffix == ".py" and (path.name.startswith("test_") or path.resolve() == Path(__file__).resolve()):
         return
-    comments = r"#[^\n]*" if path.suffix in {".py", ".ps1", ".sh"} else r"//[^\n]*|/\*.*?\*/"
-    code = re.sub(f"({QUOTED})|{comments}", lambda m: m[1] or " ", text, flags=re.S)
     if path.suffix == ".py":
         code = tokenize.untokenize(t for t in tokenize.generate_tokens(io.StringIO(text).readline)
                                    if t.type != tokenize.COMMENT)
+    else:
+        comments = r"#[^\n]*" if path.suffix in {".ps1", ".sh"} else r"//[^\n]*|/\*.*?\*/"
+        code = re.sub(f"({QUOTED})|{comments}", lambda m: m[1] or " ", text, flags=re.S)
     if not consumer and java and not path.is_relative_to("shizuku"):
         bare = re.sub(QUOTED, " ", code)
         require(not re.search(r"\bimport\s+(?:static\s+)?(?:rikka|`rikka`)\s*\.\s*(?:shizuku\b|`shizuku`)", bare),
@@ -439,12 +471,13 @@ def red_lines(text):
             "preserve the red lines and approval boundary", "AGENTS.md")
 
 
-def sources(root):
+def sources(root, *, files=None):
     bilingual(root)
     if root.resolve() == SILL:
         red_lines((root / "AGENTS.md").read_text(encoding="utf8"))
-    files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
-                                     "--exclude-standard"], cwd=root).decode().split("\0")
+    if files is None:
+        files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
+                                         "--exclude-standard"], cwd=root).decode().split("\0")
     for name in filter(None, files):
         path = Path(name)
         if path.suffix in BUILD | {".java", ".kt", ".xml"} and (root / path).is_file():
@@ -501,7 +534,11 @@ if __name__ == "__main__":
     elif args.release:
         notes(args.release)
     else:
+        cwd = Path.cwd()
+        tracked = all_files = None
+        if not args.package and not args.sources:
+            tracked, all_files = git_inventory(cwd)
         if not args.package:
-            sources(Path.cwd())
+            sources(cwd, files=all_files)
         if not args.sources:
-            documents(args.package or Path.cwd(), bool(args.package), args.private, args.library)
+            documents(args.package or cwd, bool(args.package), args.private, args.library, tracked=tracked)

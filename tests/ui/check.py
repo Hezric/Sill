@@ -3,15 +3,29 @@
 # dependencies = []
 # ///
 """Offline checks for the Sill native UI components and resources."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import check_cache as cache
+
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+UI_RUNNER_SOURCE = """public final class UiTestRunner {
+    public static void main(String[] args) throws Exception {
+        com.hezric.sill.ControlTest.main(args);
+        ComponentsTest.main(args);
+        SettingsViewsTest.main(args);
+    }
+}
+"""
 
 
 def check(condition, message):
@@ -305,7 +319,37 @@ def check_sheet_actions():
           "row actions have 48dp touch targets")
 
 
-def main():
+def build_resources(tools):
+    res_files = [*sorted((ROOT / "res").rglob("*")), ROOT / "AndroidManifest.xml"]
+    res_files = [p for p in res_files if p.is_file()]
+    key = cache.fingerprint("aapt2", files=res_files, tools=(tools["aapt2"], tools["android_jar"]))
+
+    def build(work: Path):
+        gen = work / "gen"
+        gen.mkdir()
+        res_zip = work / "res.zip"
+        apk = work / "test.apk"
+        run(tools["aapt2"], "compile", "--dir", ROOT / "res", "-o", res_zip)
+        run(tools["aapt2"], "link", "-I", tools["android_jar"],
+            "--manifest", ROOT / "AndroidManifest.xml", "--java", gen,
+            "-o", apk, res_zip)
+
+    return cache.cached_dir("aapt2", key, build)
+
+
+def build_api_classes(tools, res_dir: Path):
+    gen = res_dir / "gen"
+    sources = [*sorted((ROOT / "api").rglob("*.java")), *sorted(gen.rglob("R.java"))]
+    flags = ("--release", "11", "-Xlint:all", "-Werror")
+    key = cache.fingerprint("javac-api-r", files=sources, tools=(tools["javac"], tools["android_jar"]), extra=flags)
+    return cache.cached_dir(
+        "javac-api-r",
+        key,
+        lambda out: run(tools["javac"], *flags, "-cp", tools["android_jar"], "-d", out, *sources),
+    )
+
+
+def run_suite() -> str:
     check_sheet_actions()
     check_resource_names()
     check_shell_layout()
@@ -313,56 +357,111 @@ def main():
     check_drawables()
     check_color_state_lists()
     tools = discover_tools()
-    with tempfile.TemporaryDirectory() as folder:
-        work = Path(folder)
-        gen = work / "gen"
-        gen.mkdir()
-        classes = work / "classes"
-        classes.mkdir()
-        res_zip = work / "res.zip"
-        apk = work / "test.apk"
-        run(tools["aapt2"], "compile", "--dir", ROOT / "res", "-o", res_zip)
-        run(tools["aapt2"], "link", "-I", tools["android_jar"],
-            "--manifest", ROOT / "AndroidManifest.xml", "--java", gen,
-            "-o", apk, res_zip)
-        check(apk.is_file() and apk.stat().st_size > 0,
-              "aapt2 link produces a resource archive")
-        sources = [*sorted((ROOT / "api").rglob("*.java")),
-                   *sorted((ROOT / "ui").rglob("*.java")),
-                   *sorted(gen.rglob("R.java"))]
-        run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
-            "-cp", tools["android_jar"], "-d", classes, *sources)
+    flags = ("--release", "11", "-Xlint:all", "-Werror")
 
-        d8_out = work / "dex"
-        d8_out.mkdir()
-        class_files = sorted(classes.rglob("*.class"))
-        check(class_files, "product classes compiled")
-        run(tools["java"], "-cp", tools["d8_jar"], "com.android.tools.r8.D8",
-            "--min-api", "31", "--lib", tools["android_jar"],
-            "--output", d8_out, *class_files)
+    res_dir = build_resources(tools)
+    apk = res_dir / "test.apk"
+    check(apk.is_file() and apk.stat().st_size > 0, "aapt2 link produces a resource archive")
+
+    api_classes = build_api_classes(tools, res_dir)
+    ui_sources = sorted((ROOT / "ui").rglob("*.java"))
+    ui_cp = os.pathsep.join([str(api_classes), str(tools["android_jar"])])
+    ui_key = cache.fingerprint(
+        "javac-ui",
+        files=ui_sources,
+        dirs=(api_classes,),
+        tools=(tools["javac"], tools["android_jar"]),
+        extra=flags,
+    )
+    ui_classes = cache.cached_dir(
+        "javac-ui",
+        ui_key,
+        lambda out: run(tools["javac"], *flags, "-cp", ui_cp, "-d", out, *ui_sources),
+    )
+
+    class_files = [*sorted(api_classes.rglob("*.class")), *sorted(ui_classes.rglob("*.class"))]
+    check(class_files, "product classes compiled")
+    d8_key = cache.fingerprint(
+        "d8-ui",
+        dirs=(api_classes, ui_classes),
+        tools=(tools["java"], tools["d8_jar"], tools["android_jar"]),
+        extra=("--min-api", "31"),
+    )
+
+    def run_d8():
+        d8_out = cache.cached_dir(
+            "d8-ui",
+            d8_key,
+            lambda out: run(tools["java"], "-cp", tools["d8_jar"], "com.android.tools.r8.D8",
+                            "--min-api", "31", "--lib", tools["android_jar"],
+                            "--output", out, *class_files),
+        )
         dex = d8_out / "classes.dex"
-        check(dex.is_file() and dex.read_bytes()[:4] == b"dex\n",
-              "D8 produces an Android dex")
+        check(dex.is_file() and dex.read_bytes()[:4] == b"dex\n", "D8 produces an Android dex")
 
-        stubs = work / "stubs"
-        stubs.mkdir()
+    def run_ui_tests() -> str:
         stub_sources = sorted((ROOT / "tests" / "ui" / "stubs").rglob("*.java"))
-        run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
-            "-cp", tools["android_jar"], "-d", stubs, *stub_sources)
-        test_classes = work / "test-classes"
-        test_classes.mkdir()
-        run(tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
-            "-cp", os.pathsep.join([str(classes), str(stubs), str(tools["android_jar"])]),
-            "-d", test_classes, *(ROOT / "tests" / "ui").glob("*Test.java"))
-        run(tools["java"], "-ea", "-cp", os.pathsep.join([str(test_classes), str(classes)]),
-            "com.hezric.sill.ControlTest")
-        run(tools["java"],
-            "-cp", os.pathsep.join([str(test_classes), str(classes), str(stubs), str(tools["android_jar"])]),
-            "ComponentsTest")
-        run(tools["java"], "-ea", "-cp",
-            os.pathsep.join(map(str, [test_classes, classes, stubs, tools["android_jar"]])),
-            "SettingsViewsTest")
-    print("Sill UI checks passed")
+        stubs_key = cache.fingerprint(
+            "javac-ui-stubs",
+            files=stub_sources,
+            tools=(tools["javac"], tools["android_jar"]),
+            extra=flags,
+        )
+        stubs = cache.cached_dir(
+            "javac-ui-stubs",
+            stubs_key,
+            lambda out: run(tools["javac"], *flags, "-cp", tools["android_jar"], "-d", out, *stub_sources),
+        )
+
+        test_sources = sorted((ROOT / "tests" / "ui").glob("*Test.java"))
+        test_cp = os.pathsep.join([str(ui_classes), str(api_classes), str(stubs), str(tools["android_jar"])])
+        test_key = cache.fingerprint(
+            "javac-ui-tests",
+            files=test_sources,
+            dirs=(api_classes, ui_classes, stubs),
+            tools=(tools["javac"], tools["android_jar"]),
+            extra=(*flags, UI_RUNNER_SOURCE),
+        )
+
+        def build_tests(out: Path):
+            with tempfile.TemporaryDirectory() as folder:
+                runner = Path(folder) / "UiTestRunner.java"
+                runner.write_text(UI_RUNNER_SOURCE, encoding="utf8", newline="\n")
+                run(tools["javac"], *flags, "-cp", test_cp, "-d", out, *test_sources, runner)
+
+        test_classes = cache.cached_dir("javac-ui-tests", test_key, build_tests)
+
+        run_cp = os.pathsep.join([str(test_classes), str(ui_classes), str(api_classes), str(stubs), str(tools["android_jar"])])
+        run_key = cache.fingerprint(
+            "run-ui",
+            files=(Path(__file__),),
+            dirs=(test_classes, ui_classes, api_classes, stubs),
+            tools=(tools["java"], tools["android_jar"]),
+        )
+
+        def execute() -> str:
+            result = subprocess.run(
+                [str(tools["java"]), "-ea", "-cp", run_cp, "UiTestRunner"],
+                capture_output=True, text=True, check=False,
+            )
+            if result.stderr:
+                sys.stderr.write(result.stderr)
+            if result.returncode != 0:
+                sys.stdout.write(result.stdout)
+                raise SystemExit(result.returncode)
+            return result.stdout
+
+        return cache.cached_run("run-ui", run_key, execute)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_d8 = pool.submit(run_d8)
+        output = run_ui_tests()
+        f_d8.result()
+    return output + "Sill UI checks passed\n"
+
+
+def main():
+    sys.stdout.write(run_suite())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -125,19 +126,36 @@ class SharedAndroidPolicy(TestCase):
     README = "# Demo\n\n[简体中文](README.zh-CN.md)\n## Install\n"
     README_ZH = "# 演示\n\n[English](README.md)\n"
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._template = TemporaryDirectory()
+        base = Path(cls._template.name)
+        for name, text in (
+            ("README.md", cls.README),
+            ("README.zh-CN.md", cls.README_ZH),
+            (".gitignore", ".local-state/\n"),
+        ):
+            (base / name).write_text(text, encoding="utf8", newline="\n")
+        subprocess.run(["git", "-C", str(base), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(base), "add", "."], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template.cleanup()
+        super().tearDownClass()
+
     def write_repo(self, root, *, files=None, readme_extra=""):
-        entries = {
-            "README.md": self.README + readme_extra,
-            "README.zh-CN.md": self.README_ZH,
-            ".gitignore": ".local-state/\n",
-        }
-        entries.update(files or {})
-        for name, text in entries.items():
-            target = root / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf8")
-        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        shutil.copytree(self._template.name, root, dirs_exist_ok=True)
+        if readme_extra:
+            (root / "README.md").write_text(
+                self.README + readme_extra, encoding="utf8", newline="\n")
+        if files:
+            for name, text in files.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf8", newline="\n")
+            subprocess.run(["git", "-C", str(root), "add", *files.keys()], check=True)
 
     def test_readme_hides_maintainer_signing_details(self):
         for text in (
@@ -164,38 +182,33 @@ class SharedAndroidPolicy(TestCase):
             policy.documents(root, True, True)
 
     def test_private_terms_compact_forms_and_cjk(self):
-        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Acme Buds 4"}):
-            for text in ("AcmeBuds4", "acme-buds-4", "ACME_BUDS_4",
-                         "使用AcmeBuds4耳机"):
-                with self.subTest(term="Acme Buds 4", text=text), \
-                        TemporaryDirectory() as folder:
-                    root = Path(folder)
-                    self.write_repo(root, readme_extra="\n" + text + "\n")
-                    with inside(root):
-                        with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
-                            policy.documents(root, False, False)
-                        policy.documents(root, False, True)
-            with TemporaryDirectory() as folder:
-                root = Path(folder)
-                self.write_repo(root, readme_extra="\nAcmeBuds40\n")
-                with inside(root):
-                    policy.documents(root, False, False)
-        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Model-X999"}):
-            for text in ("Model-X999", "ModelX999", "model_x999"):
-                with self.subTest(term="Model-X999", text=text), \
-                        TemporaryDirectory() as folder:
-                    root = Path(folder)
-                    self.write_repo(root, readme_extra="\n" + text + "\n")
-                    with inside(root):
-                        with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
-                            policy.documents(root, False, False)
-        with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "机密代号"}):
-            with TemporaryDirectory() as folder:
-                root = Path(folder)
-                self.write_repo(root, readme_extra="\n这是机密代号内容\n")
-                with inside(root):
+        base_tracked = (".gitignore", "README.md", "README.zh-CN.md")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.write_repo(root)
+            readme = root / "README.md"
+            with inside(root):
+                with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Acme Buds 4"}):
+                    for idx, text in enumerate(("AcmeBuds4", "acme-buds-4", "ACME_BUDS_4",
+                                                "使用AcmeBuds4耳机")):
+                        with self.subTest(term="Acme Buds 4", text=text):
+                            readme.write_text(self.README + "\n" + text + "\n", encoding="utf8", newline="\n")
+                            tracked = None if idx == 0 else base_tracked
+                            with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                                policy.documents(root, False, False, tracked=tracked)
+                            policy.documents(root, False, True, tracked=base_tracked)
+                    readme.write_text(self.README + "\nAcmeBuds40\n", encoding="utf8", newline="\n")
+                    policy.documents(root, False, False, tracked=base_tracked)
+                with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Model-X999"}):
+                    for text in ("Model-X999", "ModelX999", "model_x999"):
+                        with self.subTest(term="Model-X999", text=text):
+                            readme.write_text(self.README + "\n" + text + "\n", encoding="utf8", newline="\n")
+                            with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                                policy.documents(root, False, False, tracked=base_tracked)
+                with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "机密代号"}):
+                    readme.write_text(self.README + "\n这是机密代号内容\n", encoding="utf8", newline="\n")
                     with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
-                        policy.documents(root, False, False)
+                        policy.documents(root, False, False, tracked=base_tracked)
 
     def test_tracked_files_reject_private_terms(self):
         with patch.dict(os.environ, {"PRODUCT_PRIVATE_TERMS": "Acme Buds 4"}):
