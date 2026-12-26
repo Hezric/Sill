@@ -4,3 +4,4 @@
 __pycache__/
 *.class
 /.config/truing/verdicts.json
+/.config/truing/overview-README*.md

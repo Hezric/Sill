@@ -14,6 +14,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.hezric.sill.AdaptiveScreen;
 import com.hezric.sill.Expressive;
 import com.hezric.sill.R;
 import java.util.ArrayList;
@@ -73,6 +74,28 @@ public final class SettingsViewsTest {
         for (int role : new int[]{R.color.sill_ink, R.color.sill_ink_variant, R.color.sill_card,
                 R.color.sill_primary, R.color.sill_high, R.color.sill_low, R.color.sill_tonal,
                 R.color.sill_on_tonal, R.color.sill_surface_container_highest}) c.colors.put(role, role);
+        for (int role : new int[]{R.color.sill_page, R.color.sill_outline_variant}) c.colors.put(role, role);
+        AdaptiveScreen screen = new AdaptiveScreen(new LinearLayout(c), "Settings", "Close");
+        var left = screen.stage.parent;
+        var sheet = screen.settings.parent;
+        var right = (LinearLayout) ((ScrollView) screen.getChildAt(1)).getChildAt(0);
+        assert ((ScrollView) screen.getChildAt(0)).getChildAt(0) == left;
+        for (float scale : new float[]{1f, 1.25f}) {
+            c.resources.getConfiguration().fontScale = scale;
+            for (int width : new int[]{360, 600, 840, 599}) {
+                screen.measure(View.MeasureSpec.EXACTLY | width, View.MeasureSpec.EXACTLY | 800);
+                assert screen.isSplit() == (width >= 600) : "split at 600dp";
+                assert screen.getChildAt(1).visibility == (width >= 600 ? 0 : 8) : "show only the wide panel";
+                assert left.getChildAt(0) == screen.stage : "read stage first";
+                if (width >= 600) {
+                    assert right.children.equals(List.of(screen.primary, screen.settings)) : "controls before settings";
+                } else {
+                    assert left.getChildAt(1) == screen.primary && screen.settings.parent == sheet
+                            : "controls after stage and settings in sheet";
+                }
+            }
+        }
+        c.resources.getConfiguration().fontScale = 1f;
         List<Integer> events = new ArrayList<>();
         for (String message : List.of("Unavailable", "Stopped", "Denied")) {
             AlertDialog notice = Expressive.shizukuNotice(c, "Access", message, "Close", null, null);

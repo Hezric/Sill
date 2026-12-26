@@ -9,7 +9,7 @@ Start with [README](README.md). For visual changes read [DESIGN](DESIGN.md). For
 
 ## Verification
 
-With the SDK and Python prepared as in [build from source](CONTRIBUTING.md#build-from-source), run `python -B tools/test_product_policy.py` and `python -B check.py` offline from a Git checkout. Keep fixtures synthetic. Run `truing validate .` locally and `truing run .` before landing. Keep `.config/truing/rubric.yaml` synchronized with the tracked packs.
+With the SDK and Python prepared as in [build from source](CONTRIBUTING.md#build-from-source), run `python -B tools/test_product_policy.py` and `python -B check.py` offline from a Git checkout. Keep fixtures synthetic. Run `truing validate .` locally and `truing run .` before landing.
 
 ## Capability contracts
 

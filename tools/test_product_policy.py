@@ -45,7 +45,8 @@ class SourcePolicy(TestCase):
                 policy.red_lines(changed)
 
     def test_privileged_imports_are_confined_to_adapter(self):
-        for source in ("import rikka.shizuku.Shizuku;", "import static rikka.shizuku.Shizuku.*;"):
+        for source in ("ShizukuAccess bridge;", "rikka.shizuku.Shizuku.pingBinder();",
+                       "import rikka.shizuku.Shizuku;", "import static rikka.shizuku.Shizuku.*;"):
             with self.subTest(source=source), self.assertRaisesRegex(SystemExit, "privileged imports"):
                 policy.check_source(Path("ui/Example.java"), source, consumer=False)
             policy.check_source(Path("shizuku/Example.java"), source, consumer=False)

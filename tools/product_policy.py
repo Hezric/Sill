@@ -201,6 +201,16 @@ def documents(root, package, private, library=False, *, tracked=None):
     tracked_files = None
     if not package:
         dependabot(root / ".github/dependabot.yml")
+        if root == Path(__file__).resolve().parents[1]:
+            rules = root / ".config/truing"
+            public = (rules / "packs/readme-public.yaml").read_text(encoding="utf8").partition("rules:\n")[2]
+            require(public and (rules / "rubric.yaml").read_text(encoding="utf8").partition("rules:\n")[2].startswith(public),
+                    "copy the public README rule from the tracked pack into the rubric", rules)
+            # Truing 0.1 splits whole files at blank lines. Keep the overview together.
+            for path in readmes:
+                intro = re.split(r"(?m)^## (?:Install|安装)", path.read_text(encoding="utf8"), maxsplit=1)[0]
+                lines = [line for line in intro.splitlines() if line.strip() and not line.lstrip().startswith("<")]
+                (rules / ("overview-" + path.name)).write_text("\n".join(lines), encoding="utf8")
         tracked_files = (
             list(tracked)
             if tracked is not None
@@ -427,7 +437,7 @@ def check_source(path, text, *, consumer):
         code = re.sub(f"({QUOTED})|{comments}", lambda m: m[1] or " ", text, flags=re.S)
     if not consumer and java and not path.is_relative_to("shizuku"):
         bare = re.sub(QUOTED, " ", code)
-        require(not re.search(r"\bimport\s+(?:static\s+)?(?:rikka|`rikka`)\s*\.\s*(?:shizuku\b|`shizuku`)", bare),
+        require(not re.search(r"\bShizukuAccess\b|(?:\brikka|`rikka`)\s*\.\s*(?:shizuku\b|`shizuku`)", bare),
                 "privileged imports belong in the adapter", path)
     if java and path.stem.endswith("Test"):
         return

@@ -65,6 +65,12 @@ public class View {
         return id;
     }
 
+    public void setBackgroundColor(int color) {}
+    public int visibility;
+    public void setVisibility(int value) { visibility = value; }
+    public int getPaddingStart() { return paddingStart; }
+    public int getPaddingEnd() { return paddingEnd; }
+
     public int getPaddingLeft() {
         return paddingLeft;
     }

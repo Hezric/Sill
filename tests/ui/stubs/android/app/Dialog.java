@@ -15,5 +15,7 @@ public class Dialog {
     public void setContentView(View view) { content = view; }
     public void dismiss() { showing = false; }
     public void cancel() { dismiss(); }
+    public boolean isShowing() { return showing; }
+    public void setOnDismissListener(android.content.DialogInterface.OnDismissListener listener) {}
     public void show() { showing = true; }
 }

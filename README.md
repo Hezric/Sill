@@ -9,9 +9,9 @@
   <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
 
-Sill is a small Java source library for Android 12 and later. It gives native
-settings apps one calm, consistent foundation—without pulling in a heavy UI
-framework or duplicating validation and system glue across repositories.
+A small settings screen can leave you maintaining two layouts and copying
+the same validation code into every app. Sill gives Android 12 and later
+apps a shared set of native Java components that adapt as the window changes.
 
 ## Core modules
 

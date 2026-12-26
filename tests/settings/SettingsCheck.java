@@ -411,6 +411,16 @@ public final class SettingsCheck {
 
         JSONObject unknown = copy(validValues());
         unknown.put("extra", 1);
+        for (String field : List.of("deviceGrant", "refreshToken")) {
+            JSONObject extra = copy(validValues());
+            extra.put(field, true);
+            invalid.add(extra);
+            ClockSettings importer = new ClockSettings();
+            byte[] before = codec.exportSettings(importer);
+            expectRejected("reject unlisted " + field, () -> codec.importSettings(importer, bytes(extra)));
+            check(importer.replaceCalls == 0 && Arrays.equals(before, codec.exportSettings(importer)),
+                    "unlisted fields must leave the last valid settings intact");
+        }
         invalid.add(unknown);
 
         JSONObject missing = copy(validValues());

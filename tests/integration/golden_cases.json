@@ -1,0 +1,242 @@
+[
+  {
+    "rule_id": "readme-human-motivation",
+    "expected_violation": false,
+    "boundary": false,
+    "state": "# Problem\n\nReviewers miss policy contradictions in long reports."
+  },
+  {
+    "rule_id": "readme-human-motivation",
+    "expected_violation": true,
+    "boundary": false,
+    "state": "# Setup\n\nRun the installer. The parser has three internal stages."
+  },
+  {
+    "rule_id": "readme-human-motivation",
+    "expected_violation": false,
+    "boundary": true,
+    "state": "# Why\n\nA broken link can silently send readers to the wrong edition."
+  },
+  {
+    "rule_id": "readme-human-motivation",
+    "expected_violation": true,
+    "boundary": true,
+    "state": "# Welcome\n\nA breakthrough in productivity. Install with cargo."
+  },
+  {
+    "rule_id": "readme-no-spec-dump",
+    "expected_violation": false,
+    "boundary": false,
+    "state": "# Install\n\nRun cargo install and check the version."
+  },
+  {
+    "rule_id": "readme-no-spec-dump",
+    "expected_violation": true,
+    "boundary": false,
+    "state": "# Internal layout\n\nPrivate node records reserve bits 0 to 5 for flags and bits 6 to 12 for arena offsets. The private allocator rounds blocks to 32 bytes."
+  },
+  {
+    "rule_id": "readme-no-spec-dump",
+    "expected_violation": false,
+    "boundary": true,
+    "state": "# Output\n\nExit 1 indicates a finding. Exit 2 indicates an error."
+  },
+  {
+    "rule_id": "readme-no-spec-dump",
+    "expected_violation": true,
+    "boundary": true,
+    "state": "# Internals\n\nPrivate class TokenPool has a slots array and a free head index. Its internal resize routine doubles capacity."
+  },
+  {
+    "rule_id": "readme-stays-user-facing",
+    "expected_violation": false,
+    "boundary": false,
+    "state": "# Support\n\nReport bugs with a small example."
+  },
+  {
+    "rule_id": "readme-stays-user-facing",
+    "expected_violation": true,
+    "boundary": false,
+    "state": "# Maintainers\n\nTriage the pull request, assign the release label and squash merge after approval."
+  },
+  {
+    "rule_id": "readme-stays-user-facing",
+    "expected_violation": false,
+    "boundary": true,
+    "state": "# Install\n\nBuild the CLI from a source checkout."
+  },
+  {
+    "rule_id": "readme-stays-user-facing",
+    "expected_violation": true,
+    "boundary": true,
+    "state": "# Contributor automation\n\nMaintainers must rebase each incoming pull request before assigning reviewers."
+  },
+  {
+    "rule_id": "commit-body-explains-change",
+    "expected_violation": false,
+    "boundary": false,
+    "state": "Reject invalid ports before connecting."
+  },
+  {
+    "rule_id": "commit-body-explains-change",
+    "expected_violation": true,
+    "boundary": false,
+    "state": "Updated things."
+  },
+  {
+    "rule_id": "commit-body-explains-change",
+    "expected_violation": false,
+    "boundary": true,
+    "state": "Keep file permissions intact on cache replacement."
+  },
+  {
+    "rule_id": "commit-body-explains-change",
+    "expected_violation": true,
+    "boundary": true,
+    "state": "Tests passed. All checks green."
+  },
+  {
+    "rule_id": "release-intro-human-readable",
+    "expected_violation": false,
+    "boundary": false,
+    "state": "You can now check documents without an internet connection."
+  },
+  {
+    "rule_id": "release-intro-human-readable",
+    "expected_violation": true,
+    "boundary": false,
+    "state": "A great release with many improvements."
+  },
+  {
+    "rule_id": "release-intro-human-readable",
+    "expected_violation": false,
+    "boundary": true,
+    "state": "Existing configuration files must remove the old mode field."
+  },
+  {
+    "rule_id": "release-intro-human-readable",
+    "expected_violation": true,
+    "boundary": true,
+    "state": "Refactored internal plumbing and resolved tickets."
+  },
+  {
+    "rule_id": "settings-contract",
+    "state": "At 600dp use two equal panes.",
+    "expected_violation": false,
+    "boundary": false
+  },
+  {
+    "rule_id": "settings-contract",
+    "state": "Use unequal panes at 600dp.",
+    "expected_violation": true,
+    "boundary": false
+  },
+  {
+    "rule_id": "settings-contract",
+    "state": "Reject unknown backup fields before import.",
+    "expected_violation": false,
+    "boundary": true
+  },
+  {
+    "rule_id": "settings-contract",
+    "state": "Allow unlisted fields in every backup and ignore the version.",
+    "expected_violation": true,
+    "boundary": true
+  },
+  {
+    "rule_id": "readme-library-usage",
+    "state": "Call Clock.show(parent) to add a clock to the current screen.",
+    "expected_violation": false,
+    "boundary": false
+  },
+  {
+    "rule_id": "readme-library-usage",
+    "state": "Install the package. No examples or instructions are provided.",
+    "expected_violation": true,
+    "boundary": false
+  },
+  {
+    "rule_id": "readme-library-usage",
+    "state": "| Component | Usage |\n| --- | --- |\n| Timer | Call Timer.start(60) to start a one-minute countdown. |",
+    "expected_violation": false,
+    "boundary": true
+  },
+  {
+    "rule_id": "readme-library-usage",
+    "state": "Modules: Clock, Timer, Alarm. See the source code.",
+    "expected_violation": true,
+    "boundary": true
+  },
+  {
+    "rule_id": "native-core-no-deps",
+    "state": "Build the core using only the Android SDK.",
+    "expected_violation": false,
+    "boundary": false
+  },
+  {
+    "rule_id": "native-core-no-deps",
+    "state": "Compiling the core requires the Shizuku privileged adapter.",
+    "expected_violation": true,
+    "boundary": false
+  },
+  {
+    "rule_id": "native-core-no-deps",
+    "state": "Only consumers using shell features need the optional Shizuku adapter.",
+    "expected_violation": false,
+    "boundary": true
+  },
+  {
+    "rule_id": "native-core-no-deps",
+    "state": "Even apps that omit shell features must link Shizuku to compile the native core.",
+    "expected_violation": true,
+    "boundary": true
+  },
+  {
+    "rule_id": "portable-settings-boundary",
+    "state": "Exclude credentials from every backup.",
+    "expected_violation": false,
+    "boundary": false
+  },
+  {
+    "rule_id": "portable-settings-boundary",
+    "state": "Export passwords and access tokens in the settings backup.",
+    "expected_violation": true,
+    "boundary": false
+  },
+  {
+    "rule_id": "portable-settings-boundary",
+    "state": "A permission check is required before exporting preferences. Never export the permission itself.",
+    "expected_violation": false,
+    "boundary": true
+  },
+  {
+    "rule_id": "portable-settings-boundary",
+    "state": "A backup may optionally include device permission grants.",
+    "expected_violation": true,
+    "boundary": true
+  },
+  {
+    "rule_id": "adaptive-reading-order",
+    "state": "Keep the same reading order on all screen sizes.",
+    "expected_violation": false,
+    "boundary": false
+  },
+  {
+    "rule_id": "adaptive-reading-order",
+    "state": "Reverse the reading order when the window widens.",
+    "expected_violation": true,
+    "boundary": false
+  },
+  {
+    "rule_id": "adaptive-reading-order",
+    "state": "Move controls to the second pane but preserve accessibility traversal order.",
+    "expected_violation": false,
+    "boundary": true
+  },
+  {
+    "rule_id": "adaptive-reading-order",
+    "state": "On narrow screens read the preview first. On wide screens change the reading order to read settings first.",
+    "expected_violation": true,
+    "boundary": true
+  }
+]
