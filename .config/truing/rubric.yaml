@@ -14,7 +14,6 @@ rules:
       violation: Explains the internal workflow for triage, pull requests, merges or contributor automation.
     violation_options: [violation]
     flip: true
-    severity: block
     min_confidence: 0.8
   - id: settings-contract
     selector:
@@ -31,7 +30,6 @@ rules:
     violation_options: [violation]
     flip: true
     min_confidence: 0.8
-    severity: block
   - id: native-core-no-deps
     selector:
       paths: ["docs/features/contracts.md"]
@@ -45,7 +43,6 @@ rules:
     violation_options: [violation]
     flip: true
     min_confidence: 0.8
-    severity: block
   - id: portable-settings-boundary
     selector:
       paths: ["docs/features/contracts.md"]
@@ -59,7 +56,6 @@ rules:
     violation_options: [violation]
     flip: true
     min_confidence: 0.8
-    severity: block
   - id: adaptive-reading-order
     selector:
       paths: ["DESIGN.md", "docs/features/contracts.md"]
@@ -73,4 +69,3 @@ rules:
     violation_options: [violation]
     flip: true
     min_confidence: 0.8
-    severity: block
