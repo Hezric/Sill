@@ -8,8 +8,6 @@ import android.net.Uri;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -21,7 +19,9 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -326,8 +326,6 @@ public final class SettingsCheck {
     }
 
     private static final class ConcurrentSettings implements Settings {
-        final AtomicInteger active = new AtomicInteger();
-        final AtomicInteger maxActive = new AtomicInteger();
         final AtomicInteger replaceCalls = new AtomicInteger();
         volatile JSONObject state = validValues();
 
@@ -351,19 +349,10 @@ public final class SettingsCheck {
         }
 
         @Override
-        public void replace(JSONObject validated) throws IOException {
+        public void replace(JSONObject validated) {
+            check(Thread.holdsLock(this), "replace must hold the shared store lock");
             replaceCalls.incrementAndGet();
-            int now = active.incrementAndGet();
-            maxActive.accumulateAndGet(now, Math::max);
-            try {
-                Thread.sleep(30);
-                state = copy(validated);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted", e);
-            } finally {
-                active.decrementAndGet();
-            }
+            state = copy(validated);
         }
     }
 
@@ -972,7 +961,6 @@ public final class SettingsCheck {
     }
 
     private static void serializedWriters() throws Exception {
-        JsonCodec codec = new JsonCodec();
         ConcurrentSettings settings = new ConcurrentSettings();
         JSONObject first = copy(validValues());
         first.getJSONObject("times").put("start", 100);
@@ -981,33 +969,27 @@ public final class SettingsCheck {
         byte[] firstBytes = bytes(first);
         byte[] secondBytes = bytes(second);
 
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        AtomicInteger failures = new AtomicInteger();
-        Thread a = new Thread(() -> runImport(codec, settings, firstBytes, ready, start, failures));
-        Thread b = new Thread(() -> runImport(codec, settings, secondBytes, ready, start, failures));
-        a.start();
-        b.start();
-        ready.await();
-        start.countDown();
-        a.join();
-        b.join();
-        check(failures.get() == 0, "concurrent imports succeeded");
+        CyclicBarrier start = new CyclicBarrier(2);
+        FutureTask<Void> a = runImport(settings, firstBytes, start);
+        FutureTask<Void> b = runImport(settings, secondBytes, start);
+        a.get(5, TimeUnit.SECONDS);
+        b.get(5, TimeUnit.SECONDS);
         check(settings.replaceCalls.get() == 2, "both imports replaced");
-        check(settings.maxActive.get() == 1, "replace operations never overlap");
         int startValue = settings.state.getJSONObject("times").getInt("start");
         check(startValue == 100 || startValue == 200, "final state is complete");
     }
 
-    private static void runImport(JsonCodec codec, Settings settings, byte[] document,
-            CountDownLatch ready, CountDownLatch start, AtomicInteger failures) {
-        ready.countDown();
-        try {
-            start.await();
-            codec.importSettings(settings, document);
-        } catch (Exception | StackOverflowError e) {
-            failures.incrementAndGet();
-        }
+    private static FutureTask<Void> runImport(Settings settings, byte[] document,
+            CyclicBarrier start) {
+        FutureTask<Void> task = new FutureTask<>(() -> {
+            start.await(5, TimeUnit.SECONDS);
+            new JsonCodec().importSettings(settings, document);
+            return null;
+        });
+        Thread writer = new Thread(task);
+        writer.setDaemon(true);
+        writer.start();
+        return task;
     }
 
     private static void badMetadata() throws Exception {
