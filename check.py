@@ -83,11 +83,12 @@ def main():
     settings_mod = load_module("sill_settings_check", ROOT / "tests/settings/check.py")
     transport_mod = load_module("sill_transport_check", ROOT / "tests/transport/check.py")
 
+    # The emulator fixtures patch process-wide subprocess and sys attributes.
+    emulator_out = run_emulator_suite()
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_settings = pool.submit(settings_mod.run_suite)
         f_transport = pool.submit(transport_mod.run_suite)
         f_ui = pool.submit(ui_mod.run_suite)
-        emulator_out = run_emulator_suite()
         outputs = [emulator_out, f_settings.result(), f_transport.result(), f_ui.result()]
     for out in outputs:
         sys.stdout.write(out)
