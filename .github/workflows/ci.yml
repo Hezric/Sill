@@ -22,7 +22,12 @@ jobs:
           mkdir -p .local-state/libs
           wget -q -P .local-state/libs https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
       - name: Install Android SDK packages
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.1"'
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.1"
+          platform="$ANDROID_HOME/platforms/android-35"
+          if [[ ! -s "$platform/android.jar" || ! -x "$tools/aapt2" || ! -s "$tools/lib/d8.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.1"
+          fi
       - name: Compile contracts and link resources
         run: python3 -B check.py
   policy:
