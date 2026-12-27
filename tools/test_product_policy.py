@@ -135,7 +135,7 @@ class SharedAndroidPolicy(TestCase):
         for name, text in (
             ("README.md", cls.README),
             ("README.zh-CN.md", cls.README_ZH),
-            (".gitignore", ".local-state/\n"),
+            (".gitignore", "dist/\n"),
         ):
             (base / name).write_text(text, encoding="utf8", newline="\n")
         subprocess.run(["git", "-C", str(base), "init", "-q"], check=True)
@@ -225,6 +225,14 @@ class SharedAndroidPolicy(TestCase):
                     with inside(root):
                         with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
                             policy.documents(root, False, False)
+
+    def test_tracked_checkout_state_is_rejected(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.write_repo(root, files={".local-state/probe": "private\n"})
+            with inside(root):
+                with self.assertRaisesRegex(SystemExit, "readme-hygiene-and-privacy"):
+                    policy.documents(root, False, False)
 
     def test_tracked_verdicts_is_rejected(self):
         with TemporaryDirectory() as folder:

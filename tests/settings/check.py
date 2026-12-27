@@ -38,7 +38,7 @@ def run_suite() -> str:
     binary = Path(os.environ["JAVA_HOME"]) / "bin"
     javac, java = binary / "javac", binary / "java"
     android = Path(os.getenv("ANDROID_JAR", Path(os.environ["ANDROID_HOME"]) / "platforms/android-35/android.jar"))
-    json_jar = Path(os.getenv("SILL_ORG_JSON_JAR", ROOT / ".local-state/libs" / ORG_JSON_NAME))
+    json_jar = Path(os.getenv("SILL_ORG_JSON_JAR", str(Path.home() / ".local/share/sill/libs" / ORG_JSON_NAME)))
     if not json_jar.is_file() or sha256(json_jar.read_bytes()).hexdigest() != ORG_JSON_SHA256:
         raise SystemExit("Set SILL_ORG_JSON_JAR to the verified test jar (see README)")
 

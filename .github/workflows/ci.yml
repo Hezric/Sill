@@ -19,8 +19,8 @@ jobs:
           java-version: '17'
       - name: Fetch checksum-pinned JVM test dependency
         run: |
-          mkdir -p .local-state/libs
-          wget -q -P .local-state/libs https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          mkdir -p "$HOME/.local/share/sill/libs"
+          wget -q -P "$HOME/.local/share/sill/libs" https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
       - name: Install Android SDK packages
         run: |
           tools="$ANDROID_HOME/build-tools/35.0.1"
