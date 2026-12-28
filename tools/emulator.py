@@ -126,6 +126,8 @@ def image_config(config, image):
 def geometry(spec):
     d = spec["display"]
     return {
+        # The generic hinge reports CLOSED without switching physical displays on API 35.
+        "hw.device.name": "pixel_fold",
         "hw.lcd.width": d["width"], "hw.lcd.height": d["height"], "hw.lcd.density": d["density"],
         "skin.name": f"{d['width']}x{d['height']}", "skin.path": "_no_skin",
         "hw.displayRegion.0.1.width": d["fold_width"], "hw.displayRegion.0.1.height": d["fold_height"],

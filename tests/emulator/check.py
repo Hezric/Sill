@@ -181,7 +181,8 @@ class EmulatorTest(unittest.TestCase):
             self.assertIn("-no-window", cmd)
             self.assertEqual(cmd[cmd.index("-gpu") + 1], "host")
             values = em.read_ini(config)
-            for key, value in {"hw.displayRegion.0.1.width": "1080", "hw.lcd.width": "2040",
+            for key, value in {"hw.device.name": "pixel_fold", "hw.lcd.width": "2040",
+                               "hw.displayRegion.0.1.width": "1080", "hw.displayRegion.0.1.height": "2520",
                                "hw.sensor.hinge": "yes", "hw.ramSize": "4096", "hw.cpu.ncore": "4",
                                "keep": "yes", "hw.gpu.mode": "host"}.items():
                 self.assertEqual(values[key], value)

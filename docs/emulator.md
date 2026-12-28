@@ -41,6 +41,29 @@ fields and duplicate keys fail. Validation is offline.
 - Optional `settings` apply on every up. Set `night` to `yes`, `no` or `auto`,
   `font_scale` to 0.5–2 and animation scales listed in `SCALES` to 0–10.
 
+## Switching displays
+
+The SDK's `pixel_fold` hardware profile creates two physical displays on the
+API 35 example image. A generic hinge can report CLOSED while the application
+still occupies the inner display. Stop an older instance before running
+`up` with the new profile. Use the device panel's fold button or the same
+emulator console commands, with the serial returned by `up`:
+
+```sh
+adb -s emulator-5580 emu fold
+adb -s emulator-5580 shell wm size
+adb -s emulator-5580 emu unfold
+adb -s emulator-5580 shell wm size
+```
+
+Wait for the transition to settle before each read. Check the physical size
+against the spec (1080×2520 closed and 2040×2520 open in the example) and
+check that there is no override. A forced window size can center the app
+on the wrong display and clip its edges in a panel stream. Reject that
+capture and use a clean profile. Reacquire window coordinates after folding.
+
+## Status and shutdown
+
 Status reads the exact online AVD only. JSON reports `avd`, `serial` (null
 when offline), `gpu_renderer` and `shizuku_running`. Up adds `reused`.
 Down requests shutdown of a unique matching instance and preserves its data.
