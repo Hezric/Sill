@@ -72,7 +72,7 @@ public final class SettingsViewsTest {
         c.resources.dimensions.put(R.dimen.sill_space, 8);
         c.resources.dimensions.put(R.dimen.sill_target, 48);
         for (int role : new int[]{R.color.sill_ink, R.color.sill_ink_variant, R.color.sill_card,
-                R.color.sill_primary, R.color.sill_high, R.color.sill_low, R.color.sill_tonal,
+                R.color.sill_primary, R.color.sill_on_primary, R.color.sill_high, R.color.sill_low, R.color.sill_tonal,
                 R.color.sill_on_tonal, R.color.sill_surface_container_highest}) c.colors.put(role, role);
         for (int role : new int[]{R.color.sill_page, R.color.sill_outline_variant}) c.colors.put(role, role);
         AdaptiveScreen screen = new AdaptiveScreen(new LinearLayout(c), "Settings", "Close");
@@ -97,6 +97,20 @@ public final class SettingsViewsTest {
         }
         c.resources.getConfiguration().fontScale = 1f;
         List<Integer> events = new ArrayList<>();
+        for (int width : new int[]{360, 680}) {
+            c.resources.getConfiguration().screenWidthDp = width;
+            Dialog choice = Expressive.choiceDialog(c, "Confirm", "Choose an option",
+                    "Continue", () -> events.add(1), "Later", () -> events.add(2));
+            assert choice.showing && choice.window.width == (width == 360 ? 312 : 400);
+            LinearLayout content = (LinearLayout) ((ScrollView) choice.content).getChildAt(0);
+            assert content.getChildAt(0).heading;
+            int option = width == 360 ? 1 : 2;
+            View button = content.getChildAt(option + 1);
+            assert button.getLayoutParams().width == -1;
+            button.click.onClick(button);
+            assert !choice.showing && events.equals(List.of(option));
+            events.clear();
+        }
         for (String message : List.of("Unavailable", "Stopped", "Denied")) {
             AlertDialog notice = Expressive.shizukuNotice(c, "Access", message, "Close", null, null);
             assert notice.title.equals("Access") && notice.message.equals(message);

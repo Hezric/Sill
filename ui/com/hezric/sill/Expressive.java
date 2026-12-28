@@ -426,6 +426,40 @@ public final class Expressive {
         return bar;
     }
 
+    /** A scrollable two-action notice. Dismiss before handing control back to the host. */
+    public static Dialog choiceDialog(Context c, CharSequence heading, CharSequence message,
+                                      CharSequence primary, Runnable accept,
+                                      CharSequence secondary, Runnable alternate) {
+        Dialog dialog = new Dialog(c, 0);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(c);
+        LinearLayout body = new LinearLayout(c);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int gap = dp(c, 24);
+        body.setPadding(gap, gap, gap, dp(c, 16));
+        scroll.addView(body, MATCH_PARENT, WRAP_CONTENT);
+        text(body, heading, 20, R.color.sill_ink).setAccessibilityHeading(true);
+        text(body, message, 15, R.color.sill_ink_variant).setPadding(0, dp(c, 12), 0, dp(c, 16));
+        Button first = action(body, primary);
+        first.setBackground(ripple(c, pill(c, R.color.sill_primary), null));
+        first.setTextColor(color(c, R.color.sill_on_primary));
+        Button second = action(body, secondary);
+        for (Button button : new Button[]{first, second}) {
+            button.setSingleLine(false);
+            button.getLayoutParams().width = MATCH_PARENT;
+            button.setOnClickListener(v -> {
+                dialog.dismiss();
+                (v == first ? accept : alternate).run();
+            });
+        }
+        dialog.setContentView(scroll);
+        dialog.getWindow().setBackgroundDrawable(pill(c, R.color.sill_low));
+        int width = c.getResources().getConfiguration().screenWidthDp;
+        dialog.getWindow().setLayout(dp(c, Math.max(1, Math.min(400, width - 48))), WRAP_CONTENT);
+        dialog.show();
+        return dialog;
+    }
+
     public static AlertDialog shizukuNotice(Context c, CharSequence title, CharSequence message,
                                              CharSequence close, CharSequence actionLabel, Runnable action) {
         if ((actionLabel == null) != (action == null)) throw new IllegalArgumentException("Incomplete action");

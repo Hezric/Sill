@@ -79,6 +79,12 @@ Expressive.BluePalette opt into calibrated roles for blue wallpaper accents.
 
 ### Settings rows and notices
 
+`Expressive.choiceDialog(context, heading, message, primary, accept, secondary, alternate)`
+shows and returns a scrollable Dialog with two stacked actions. Supply an activity
+context, localized labels and both callbacks. Each action dismisses the dialog
+before running its callback. Back cancels without choosing. The card leaves
+24dp on each side and caps its width at 400dp.
+
 Call pinFooter() once after populating settings. The weighted gap uses spare
 pane height and collapses to 12dp as the pane fills. footer() pairs Backup
 and About with matching medium labels and a 2dp seam. The version and
