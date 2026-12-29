@@ -47,11 +47,17 @@ The SDK's `pixel_fold` hardware profile creates two physical displays on the
 API 35 example image. A generic hinge can report CLOSED while the application
 still occupies the inner display. Choose a new AVD name when migrating an
 older hinge profile. Changing the hardware name alone can leave a stale
-guest state map with both panels active. On API 35, `up` checks for
-CLOSED=0 and OPENED=2 before installing apps, including on reuse. A
-conflict leaves the existing data intact. The SDK default
-`hw.sensor.hinge.resizable.config=1` is supported. Use the device panel's fold button or the same
-emulator console commands, with the serial returned by `up`:
+guest state map with both panels active. Configuration checks reject a
+conflicting `hw.device.name` and `hw.sensor.hinge.resizable.*` keys; only the
+SDK default `hw.sensor.hinge.resizable.config=1` is accepted. On API 35, `up`
+checks the supported state map maps `CLOSED=0` and `OPENED=2` and requires the
+current posture to be `CLOSED` or `OPENED`, rejecting half-open/rear modes and
+legacy mappings. Every `up`, including reuse, requires exactly one physical
+display with `state ON` and a `Physical size:` matching the folded or unfolded
+spec with no `Override size:`.
+These checks run before installing apps; a conflict leaves existing data intact.
+Use the device panel's fold button or the same emulator console commands, with
+the serial returned by `up`:
 
 ```sh
 adb -s emulator-5580 emu fold

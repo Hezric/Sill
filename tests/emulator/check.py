@@ -12,6 +12,19 @@ import emulator as em
 
 SPEC = Path("qa/emulator.json")
 DESIGN = Path("DESIGN.md")
+STATES = """Supported states: [
+  DeviceState{identifier=0, name='CLOSED', app_accessible=true, cancel_when_requester_not_on_top=false},
+  DeviceState{identifier=1, name='HALF_OPENED', app_accessible=true, cancel_when_requester_not_on_top=false},
+  DeviceState{identifier=2, name='OPENED', app_accessible=true, cancel_when_requester_not_on_top=false},
+  DeviceState{identifier=3, name='REAR_DISPLAY_MODE', app_accessible=true, cancel_when_requester_not_on_top=false},
+]"""
+
+
+def panel(identifier, size, state, kind="INTERNAL"):
+    return (f'  DisplayDeviceInfo{{"Built-in Screen": uniqueId="local:{identifier}", {size}, modeId 1,\n'
+            f'    type {kind}, address {{port={identifier}, model=0x1}}, '
+            f'deviceProductInfo DeviceProductInfo{{name=EMU_display_{identifier}}},\n'
+            f'    state {state}, committedState {state}, displayShape DisplayShape{{displayWidth=1080}}}}\n')
 
 
 class EmulatorTest(unittest.TestCase):
@@ -146,7 +159,7 @@ class EmulatorTest(unittest.TestCase):
         args = Mock(command="up", cores=4, memory=4096, port=5580, allow_software_gpu=False)
         for port, error in ((5582, "port"), (5580, "image"), (5580, "display")):
             image = "system-images/android-35/google_apis/x86_64" if error == "display" else "wrong"
-            (self.root / "config.ini").write_text("image.sysdir.1=" + image)
+            (self.root / "config.ini").write_text("image.sysdir.1=" + image + "\nhw.device.name=pixel_fold")
             adb = Mock(side_effect=[f"emulator-{port} device", "SillQA\nOK"])
             with patch.object(em, "avd_dir", return_value=self.root), self.assertRaisesRegex(ValueError, error):
                 em.operate(self.spec, args, self.root, adb)
@@ -154,6 +167,12 @@ class EmulatorTest(unittest.TestCase):
 
 
     def test_conflicting_fold_profile(self):
+        em.check_fold_profile({"hw.device.name": "pixel_fold", "hw.sensor.hinge": "yes",
+                               "hw.sensor.hinge.resizable.config": "1"})
+        for values in ({}, {"hw.device.name": "other"}, {"hw.sensor.hinge": "yes"},
+                       {"hw.device.name": "pixel_fold", "hw.sensor.hinge.resizable.config": "2"}):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "new name"):
+                em.check_fold_profile(values)
         (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
         image = self.root.joinpath(*self.spec["system_image"].split(";"))
         image.mkdir(parents=True)
@@ -168,9 +187,88 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual(config.read_text(), original)
 
     def test_stale_guest_mapping(self):
-        em.check_fold_states("DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=2, name='OPENED'}")
-        with self.assertRaisesRegex(ValueError, "new name"):
-            em.check_fold_states("DeviceState{identifier=1, name='CLOSED'}, DeviceState{identifier=3, name='OPENED'}")
+        states = em.check_fold_states(STATES)
+        self.assertEqual(states, {"0": "CLOSED", "1": "HALF_OPENED",
+                                  "2": "OPENED", "3": "REAR_DISPLAY_MODE"})
+        for bad in (
+                "DeviceState{identifier=1, name='CLOSED'}, DeviceState{identifier=3, name='OPENED'}",
+                "DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=3, name='OPENED'}",
+                "DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=2, name='OPENED'},"
+                "DeviceState{identifier=3, name='OPENED'}",
+                "DeviceState{identifier=0, name='CLOSED'}"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "new name"):
+                em.check_fold_states(bad)
+
+    def test_device_posture(self):
+        states = em.check_fold_states(STATES)
+        for identifier, name in (("0", "CLOSED"), ("2", "OPENED")):
+            self.assertEqual(em.check_fold_state(identifier, states), (identifier, name))
+            self.assertEqual(em.check_fold_state(identifier), (identifier, name))
+            output = f"Optional[DeviceState{{identifier={identifier}, name='{name}', app_accessible=true}}]"
+            self.assertEqual(em.check_fold_state(output, states), (identifier, name))
+        for output in ("1", "3", "9", "",
+                       "DeviceState{identifier=3, name='OPENED'}",
+                       "DeviceState{identifier=1, name='HALF_OPENED'}",
+                       "DeviceState{identifier=0, name='CLOSED'} DeviceState{identifier=2, name='OPENED'}"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                em.check_fold_state(output, states)
+
+    def test_runtime_displays(self):
+        on = panel("2", "1080 x 2520", "ON")
+        off = panel("1", "2040 x 2520", "OFF")
+        virtual = panel("3", "1080 x 2520", "ON", "VIRTUAL")
+        em.check_displays(off + on + virtual)
+        for bad in (on + panel("3", "1080 x 2520", "ON"),
+                    panel("1", "2040 x 2520", "OFF") + panel("3", "1080 x 2520", "OFF"),
+                    "", "DisplayDeviceInfo{state ON}", off + "DisplayDeviceInfo{state ON"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                em.check_displays(bad)
+
+    def test_runtime_wm_size(self):
+        d = self.spec["display"]
+        folded = f"Physical size: {d['fold_width']}x{d['fold_height']}"
+        opened = f"Physical size: {d['width']}x{d['height']}"
+        em.check_wm_size(folded, d, ("0", "CLOSED"))
+        em.check_wm_size(opened, d, ("2", "OPENED"))
+        em.check_wm_size(folded, d)
+        em.check_wm_size(opened, d)
+        for output, state in ((folded + "\nOverride size: 2040x2520", ("0", "CLOSED")),
+                              ("Physical size: 1968x2184", ("0", "CLOSED")),
+                              (folded, ("2", "OPENED")),
+                              ("", ("0", "CLOSED")),
+                              (folded + "\n" + opened, ("0", "CLOSED"))):
+            with self.subTest(output=output, state=state), self.assertRaises(ValueError):
+                em.check_wm_size(output, d, state)
+
+    def test_up_runtime_gates(self):
+        args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
+                    allow_software_gpu=True, apk=None)
+        directory = self.root / "SillQA.avd"
+        directory.mkdir()
+        geometry = em.geometry(self.spec)
+        (directory / "config.ini").write_text(
+            "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n"
+            + "".join(f"{key}={value}\n" for key, value in geometry.items()))
+        serial = "emulator-5580"
+        spec = self.spec | {"provisions": [], "settings": {}}
+        for state, size in ((("0", "CLOSED"), "1080x2520"), (("2", "OPENED"), "2040x2520")):
+            adb = Mock(side_effect=[
+                serial + " device", "SillQA\nOK", "1", "SillQA\nOK",
+                "GLES: Google, Test GPU, OpenGL ES 3.2",
+                panel("1", "2040 x 2520", "OFF") + panel("2", "1080 x 2520", "ON"),
+                STATES, state[0], "Physical size: " + size, ""])
+            with patch.object(em, "avd_dir", return_value=directory):
+                result = em.operate(spec, args, self.root, adb)
+            self.assertEqual(result["serial"], serial)
+            self.assertTrue(result["reused"])
+        adb = Mock(side_effect=[
+            serial + " device", "SillQA\nOK", "1", "SillQA\nOK",
+            "GLES: Google, Test GPU, OpenGL ES 3.2",
+            panel("1", "2040 x 2520", "ON") + panel("2", "1080 x 2520", "ON")])
+        with patch.object(em, "avd_dir", return_value=directory), \
+                self.assertRaisesRegex(ValueError, "one active physical display"):
+            em.operate(spec, args, self.root, adb)
+        self.assertNotIn("wm", str(adb.call_args_list))
 
     def test_launch_and_reuse(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
@@ -182,7 +280,7 @@ class EmulatorTest(unittest.TestCase):
         image.mkdir(parents=True)
         (image / "package.xml").touch()
         config = directory / "config.ini"
-        config.write_text("image.sysdir.1=system-images/android-35/google_apis/x86_64/\nhw.sensor.hinge.resizable.config=1\nkeep=yes")
+        config.write_text("image.sysdir.1=system-images/android-35/google_apis/x86_64/\nhw.device.name=pixel_fold\nhw.sensor.hinge.resizable.config=1\nkeep=yes")
         (directory / "hardware-qemu.ini").write_text("hw.gpu.enabled=true\nhw.gpu.mode=host")
         serial = "emulator-5580"
         spec = self.spec | {"provisions": [], "settings": {}}

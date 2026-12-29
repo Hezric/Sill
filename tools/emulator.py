@@ -147,16 +147,93 @@ def check_fold_profile(values):
         if key.startswith("hw.sensor.hinge.resizable."):
             require(key == "hw.sensor.hinge.resizable.config" and value == "1",
                     "conflicting resizable hinge profile; choose a new name")
-    if "hw.device.name" in values or values.get("hw.sensor.hinge") in ("yes", "true"):
-        require(values.get("hw.device.name") == "pixel_fold",
-                "incompatible foldable profile; choose a new name")
+    require(values.get("hw.device.name") == "pixel_fold",
+            "incompatible foldable profile; choose a new name")
+
+
+def fold_state_pairs(output):
+    return re.findall(r"identifier=(\d+),\s*name='([^']+)'", output)
 
 
 def check_fold_states(output):
     # A rewritten config.ini cannot replace the state map in existing guest data.
-    states = dict(re.findall(r"identifier=(\d+),\s*name='([^']+)'", output))
-    require(states.get("0") == "CLOSED" and states.get("2") == "OPENED",
+    pairs = fold_state_pairs(output)
+    states = dict(pairs)
+    require(len(pairs) == len(states),
+            "ambiguous API 35 fold state map; choose a new name")
+    require(states.get("0") == "CLOSED" and states.get("2") == "OPENED"
+            and list(states.values()).count("CLOSED") == 1
+            and list(states.values()).count("OPENED") == 1,
             "incompatible API 35 fold states; choose a new name")
+    return states
+
+
+def check_fold_state(output, states=None):
+    text = output.strip()
+    if re.fullmatch(r"\d+", text):
+        states = {"0": "CLOSED", "2": "OPENED"} if states is None else states
+        identifier = text
+        name = states.get(identifier)
+        require(name is not None, "unknown device posture identifier")
+    else:
+        pairs = fold_state_pairs(text)
+        require(len(pairs) == 1, "missing or ambiguous device posture")
+        identifier, name = pairs[0]
+        if states is not None:
+            require(states.get(identifier) == name, "device posture disagrees with state map")
+    require((identifier, name) in (("0", "CLOSED"), ("2", "OPENED")),
+            "incompatible device posture; expected CLOSED=0 or OPENED=2")
+    return identifier, name
+
+
+def display_records(dump):
+    records = []
+    marker = "DisplayDeviceInfo{"
+    position = 0
+    while True:
+        start = dump.find(marker, position)
+        if start < 0:
+            return records
+        cursor = start + len(marker)
+        depth = 1
+        while cursor < len(dump) and depth:
+            if dump[cursor] == "{":
+                depth += 1
+            elif dump[cursor] == "}":
+                depth -= 1
+            cursor += 1
+        require(depth == 0, "unterminated display device info")
+        records.append(dump[start + len(marker):cursor - 1])
+        position = cursor
+
+
+def check_displays(dump):
+    records = display_records(dump)
+    require(records, "missing display device info")
+    active = 0
+    for record in records:
+        state = re.search(r"\bstate(?:\s*=\s*|\s+)([A-Z][A-Z_]*)\b", record)
+        kind = re.search(r"\btype(?:\s*=\s*|\s+)([A-Z][A-Z_]*)\b", record)
+        require(state and kind, "incomplete display device info")
+        if kind.group(1) != "VIRTUAL" and state.group(1) == "ON":
+            active += 1
+    require(active == 1, "expected exactly one active physical display")
+
+
+def check_wm_size(output, display, state=None):
+    require(not re.search(r"(?m)^\s*Override size:", output),
+            "display size override is active")
+    sizes = re.findall(r"(?m)^\s*Physical size:\s*(\d+)x(\d+)\s*$", output)
+    require(len(sizes) == 1, "missing or ambiguous physical display size")
+    size = tuple(map(int, sizes[0]))
+    folded = (display["fold_width"], display["fold_height"])
+    opened = (display["width"], display["height"])
+    if state is None:
+        require(size in (folded, opened), "physical display size does not match spec")
+    elif state[0] == "0":
+        require(size == folded, "folded display size does not match spec")
+    else:
+        require(size == opened, "unfolded display size does not match spec")
 
 
 def configure(root, spec, directory, cores, memory, gpu):
@@ -351,8 +428,12 @@ def operate(spec, args, root, adb):
         hardware = directory / "hardware-qemu.ini" if up and not args.allow_software_gpu else None
         result["gpu_renderer"] = renderer(shell("dumpsys", "SurfaceFlinger"), hardware)
         if up:
+            check_displays(shell("dumpsys", "display"))
+            state = None
             if spec["system_image"].split(";")[1] == "android-35":
-                check_fold_states(shell("cmd", "device_state", "print-states"))
+                states = check_fold_states(shell("cmd", "device_state", "print-states"))
+                state = check_fold_state(shell("cmd", "device_state", "print-state"), states)
+            check_wm_size(shell("wm", "size"), spec["display"], state)
             provision(spec, device, shell, args)
         result["shizuku_running"] = running(shell)
         return result
