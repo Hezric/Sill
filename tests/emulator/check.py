@@ -153,6 +153,25 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual(adb.call_count, 2)
 
 
+    def test_conflicting_fold_profile(self):
+        (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
+        image = self.root.joinpath(*self.spec["system_image"].split(";"))
+        image.mkdir(parents=True)
+        (image / "package.xml").touch()
+        config = self.root / "config.ini"
+        for old in ("hw.device.name=other", "hw.sensor.hinge.resizable.config=2",
+                    "hw.sensor.hinge.resizable.ranges=custom", "hw.sensor.hinge=yes"):
+            original = "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n" + old
+            config.write_text(original)
+            with self.assertRaisesRegex(ValueError, "new name"):
+                em.configure(self.root, self.spec, self.root, 4, 4096, "host")
+            self.assertEqual(config.read_text(), original)
+
+    def test_stale_guest_mapping(self):
+        em.check_fold_states("DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=2, name='OPENED'}")
+        with self.assertRaisesRegex(ValueError, "new name"):
+            em.check_fold_states("DeviceState{identifier=1, name='CLOSED'}, DeviceState{identifier=3, name='OPENED'}")
+
     def test_launch_and_reuse(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False, apk=None)
@@ -163,7 +182,7 @@ class EmulatorTest(unittest.TestCase):
         image.mkdir(parents=True)
         (image / "package.xml").touch()
         config = directory / "config.ini"
-        config.write_text("image.sysdir.1=system-images/android-35/google_apis/x86_64/\nkeep=yes")
+        config.write_text("image.sysdir.1=system-images/android-35/google_apis/x86_64/\nhw.sensor.hinge.resizable.config=1\nkeep=yes")
         (directory / "hardware-qemu.ini").write_text("hw.gpu.enabled=true\nhw.gpu.mode=host")
         serial = "emulator-5580"
         spec = self.spec | {"provisions": [], "settings": {}}

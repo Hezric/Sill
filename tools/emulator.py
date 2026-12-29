@@ -141,6 +141,24 @@ def geometry(spec):
     }
 
 
+def check_fold_profile(values):
+    # The SDK also writes resizable.config=1 on a fresh, fixed-size foldable.
+    for key, value in values.items():
+        if key.startswith("hw.sensor.hinge.resizable."):
+            require(key == "hw.sensor.hinge.resizable.config" and value == "1",
+                    "conflicting resizable hinge profile; choose a new name")
+    if "hw.device.name" in values or values.get("hw.sensor.hinge") in ("yes", "true"):
+        require(values.get("hw.device.name") == "pixel_fold",
+                "incompatible foldable profile; choose a new name")
+
+
+def check_fold_states(output):
+    # A rewritten config.ini cannot replace the state map in existing guest data.
+    states = dict(re.findall(r"identifier=(\d+),\s*name='([^']+)'", output))
+    require(states.get("0") == "CLOSED" and states.get("2") == "OPENED",
+            "incompatible API 35 fold states; choose a new name")
+
+
 def configure(root, spec, directory, cores, memory, gpu):
     image = spec["system_image"]
     relative = Path(*image.split(";"))
@@ -152,11 +170,14 @@ def configure(root, spec, directory, cores, memory, gpu):
         bins = max(versions, key=lambda p: tuple(map(int, p.name.split(".")))) / "bin"
     if not (root / relative / "package.xml").exists():
         run(tool(bins, "", "sdkmanager"), f"--sdk_root={root}", image, timeout=1200)
-    if not config.exists():
+    existing = config.exists()
+    if not existing:
         directory.parent.mkdir(parents=True, exist_ok=True)
         run(tool(bins, "", "avdmanager"), "create", "avd", "-n", spec["name"],
             "-k", image, "-p", directory, stdin="no\n")
     values = image_config(config, image)
+    if existing:
+        check_fold_profile(values)
     values.update(geometry(spec))
     values.update({
         "hw.cpu.ncore": cores, "hw.ramSize": memory,
@@ -289,6 +310,7 @@ def operate(spec, args, root, adb):
             if serial:
                 require(not args.port or serial == f"emulator-{args.port}", "unexpected emulator port")
                 config = image_config(directory / "config.ini", spec["system_image"])
+                check_fold_profile(config)
                 require(all(config.get(key) == str(value) for key, value in geometry(spec).items()),
                         "running AVD display differs; stop it before syncing")
             else:
@@ -329,6 +351,8 @@ def operate(spec, args, root, adb):
         hardware = directory / "hardware-qemu.ini" if up and not args.allow_software_gpu else None
         result["gpu_renderer"] = renderer(shell("dumpsys", "SurfaceFlinger"), hardware)
         if up:
+            if spec["system_image"].split(";")[1] == "android-35":
+                check_fold_states(shell("cmd", "device_state", "print-states"))
             provision(spec, device, shell, args)
         result["shizuku_running"] = running(shell)
         return result
