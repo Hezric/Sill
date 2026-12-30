@@ -77,6 +77,8 @@ def validate_scenario(data):
     for key in ("target_package", "test_package", "instrumentation", "activity"):
         require(isinstance(data[key], str) and PACKAGE_PATTERN.fullmatch(data[key]),
                 f"invalid {key}")
+    require(data["target_package"] != data["test_package"],
+            "target_package and test_package must differ")
     anchors = data["anchors"]
     require(isinstance(anchors, list) and 1 <= len(anchors) <= 256,
             "anchors must be a nonempty list")
@@ -707,9 +709,35 @@ def install_apk(tools, serial, path):
         raise RuntimeError(f"adb install failed for {Path(path).name}: {output}")
 
 
-def uninstall_package(tools, serial, package):
-    subprocess.run([str(tools["adb"]), "-s", serial, "uninstall", package],
-                   capture_output=True, timeout=60)
+def list_installed_packages(tools, serial):
+    packages = set()
+    for command in (("pm", "list", "packages"), ("pm", "list", "packages", "-u")):
+        output = adb(tools, serial, "shell", *command)
+        for line in output.splitlines():
+            line = line.strip()
+            if line.startswith("package:"):
+                packages.add(line[len("package:"):])
+    return packages
+
+
+def ensure_packages_absent(packages, scenario):
+    wanted = (scenario["target_package"], scenario["test_package"])
+    conflicts = sorted(package for package in wanted if package in packages)
+    if conflicts:
+        raise GateError(
+            "AVD already has package(s) installed: " + ", ".join(conflicts)
+            + "; use a clean or dedicated AVD so existing app data is not modified")
+
+
+def remove_installed_packages(tools, serial, packages):
+    errors = []
+    for package in packages:
+        try:
+            adb(tools, serial, "uninstall", package, timeout=60)
+        except Exception as error:
+            errors.append(f"could not uninstall {package}: {error}")
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 def parse_instrumentation_output(output):
@@ -736,11 +764,216 @@ def run_instrumentation(tools, serial, scenario, target_package, test_package, i
     return parse_instrumentation_output(output)
 
 
-def validate_cell_result(cell, result, state_name, state_size, spec):
+def is_int(value):
+    return type(value) is int
+
+
+def is_number(value):
+    return type(value) in (int, float)
+
+
+def parse_rect(value):
+    if not (isinstance(value, list) and len(value) == 4
+            and all(is_int(item) for item in value)):
+        return None
+    left, top, right, bottom = value
+    if right <= left or bottom <= top:
+        return None
+    return left, top, right, bottom
+
+
+def rect_contains(outer, inner):
+    return (outer[0] <= inner[0] and outer[1] <= inner[1]
+            and outer[2] >= inner[2] and outer[3] >= inner[3])
+
+
+def rects_intersect(first, second):
+    return (first[0] < second[2] and second[0] < first[2]
+            and first[1] < second[3] and second[1] < first[3])
+
+
+def validate_anchor_evidence(identifier, spec, item):
     errors = []
-    if not result.get("ok"):
-        errors.extend(result.get("errors") or ["instrumentation reported failure"])
+    prefix = f"anchor {identifier}"
+    if item.get("kind") != spec["kind"]:
+        errors.append(f"{prefix} kind is {item.get('kind')}, expected {spec['kind']}")
+    item_errors = item.get("errors")
+    if not isinstance(item_errors, list) or item_errors:
+        errors.append(f"{prefix} reported errors or omitted errors list")
+    if item.get("found") is not True:
+        errors.append(f"{prefix} found is not true")
+    if not is_int(item.get("matches")) or item.get("matches") != 1:
+        errors.append(f"{prefix} matches is {item.get('matches')}, expected 1")
+    if item.get("attached") is not True:
+        errors.append(f"{prefix} attached is not true")
+    if item.get("shown") is not True:
+        errors.append(f"{prefix} shown is not true")
+    for field in ("alpha", "ancestor_alpha"):
+        value = item.get(field)
+        if not is_number(value) or value <= 0:
+            errors.append(f"{prefix} {field} is {value}, expected > 0")
+    for field in ("width_px", "height_px", "content_width_px", "content_height_px"):
+        value = item.get(field)
+        if not is_int(value) or value <= 0:
+            errors.append(f"{prefix} {field} is {value}, expected > 0")
+    width = item.get("width_px")
+    height = item.get("height_px")
+    visible = parse_rect(item.get("visible_rect"))
+    full = parse_rect(item.get("full_rect"))
+    safe = parse_rect(item.get("safe_rect"))
+    if visible is None:
+        errors.append(f"{prefix} missing or invalid visible_rect")
+    else:
+        if (not is_int(width) or not is_int(height)
+                or visible[2] - visible[0] != width or visible[3] - visible[1] != height):
+            errors.append(f"{prefix} visible_rect does not match width and height")
+        if full is None:
+            errors.append(f"{prefix} missing or invalid full_rect")
+        elif visible != full:
+            errors.append(f"{prefix} visible_rect does not match full_rect")
+        if safe is None:
+            errors.append(f"{prefix} missing or invalid safe_rect")
+        elif not rect_contains(safe, visible):
+            errors.append(f"{prefix} visible_rect is outside safe_rect")
+    if spec["kind"] == "text":
+        if item.get("is_text_view") is not True:
+            errors.append(f"{prefix} is_text_view is not true")
+        if item.get("has_layout") is not True:
+            errors.append(f"{prefix} has_layout is not true")
+        if item.get("max_lines") != spec["max_lines"]:
+            errors.append(f"{prefix} max_lines is {item.get('max_lines')}, "
+                          f"expected {spec['max_lines']}")
+        lines = item.get("lines")
+        if not is_int(lines) or lines < 1 or lines > spec["max_lines"]:
+            errors.append(f"{prefix} lines is {lines}, expected 1..{spec['max_lines']}")
+        ellipsis = item.get("ellipsis")
+        if not is_int(ellipsis) or ellipsis < 0:
+            errors.append(f"{prefix} ellipsis is {ellipsis}, expected a non-negative integer")
+        elif not spec.get("allow_ellipsis", False) and ellipsis != 0:
+            errors.append(f"{prefix} ellipsis is {ellipsis}, expected 0")
+        expected_text = spec.get("text")
+        text = item.get("text")
+        if expected_text is not None:
+            if text != expected_text:
+                errors.append(f"{prefix} text is {text!r}, expected {expected_text!r}")
+        elif not isinstance(text, str):
+            errors.append(f"{prefix} text is not a string")
+        for field in ("layout_width_px", "layout_height_px"):
+            value = item.get(field)
+            if not is_int(value) or value <= 0:
+                errors.append(f"{prefix} {field} is {value}, expected > 0")
+        content_width = item.get("content_width_px")
+        content_height = item.get("content_height_px")
+        for field, limit in (("line_right", content_width), ("line_bottom", content_height)):
+            value = item.get(field)
+            if not is_number(value) or value < 0:
+                errors.append(f"{prefix} {field} is {value}, expected a non-negative number")
+            elif is_number(limit) and value > limit + 0.5:
+                errors.append(f"{prefix} {field} {value} exceeds content limit {limit}")
+    elif spec["kind"] == "view":
+        if item.get("is_text_view") is not False:
+            errors.append(f"{prefix} is_text_view is not false for a view anchor")
+        if item.get("has_layout") is not False:
+            errors.append(f"{prefix} has_layout is not false for a view anchor")
+    return errors
+
+
+def validate_overlap_evidence(first, second, item):
+    errors = []
+    prefix = f"overlap {first}, {second}"
+    item_errors = item.get("errors")
+    if not isinstance(item_errors, list) or item_errors:
+        errors.append(f"{prefix} reported errors or omitted errors list")
+    containment = item.get("ancestor_containment")
+    overlap = item.get("overlap")
+    if type(containment) is not bool or type(overlap) is not bool:
+        errors.append(f"{prefix} missing boolean result fields")
         return errors
+    if overlap is not False:
+        errors.append(f"{prefix} reported overlap")
+    if not containment:
+        first_rect = parse_rect(item.get("first_rect"))
+        second_rect = parse_rect(item.get("second_rect"))
+        if first_rect is None or second_rect is None:
+            errors.append(f"{prefix} missing valid rects")
+        elif rects_intersect(first_rect, second_rect):
+            errors.append(f"{prefix} rects intersect")
+    return errors
+
+
+def validate_geometry_evidence(scenario, result):
+    if not isinstance(result, dict):
+        return ["instrumentation result is not an object"]
+    errors = []
+    top_errors = result.get("errors")
+    if not isinstance(top_errors, list) or top_errors:
+        errors.append("instrumentation result reported errors or omitted errors list")
+    anchors = result.get("anchors")
+    if not isinstance(anchors, list):
+        errors.append("instrumentation result missing anchors list")
+        anchors = []
+    expected_anchors = {anchor["id"]: anchor for anchor in scenario["anchors"]}
+    seen_anchors = {}
+    for index, item in enumerate(anchors):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            errors.append(f"instrumentation anchors[{index}] is malformed")
+            continue
+        identifier = item["id"]
+        if identifier not in expected_anchors:
+            errors.append(f"instrumentation returned unexpected anchor: {identifier}")
+            continue
+        if identifier in seen_anchors:
+            errors.append(f"instrumentation returned duplicate anchor: {identifier}")
+            continue
+        seen_anchors[identifier] = item
+    for identifier in expected_anchors:
+        if identifier not in seen_anchors:
+            errors.append(f"instrumentation anchor evidence missing: {identifier}")
+    for identifier, spec in expected_anchors.items():
+        item = seen_anchors.get(identifier)
+        if item is not None:
+            errors.extend(validate_anchor_evidence(identifier, spec, item))
+    overlaps = result.get("overlaps")
+    if not isinstance(overlaps, list):
+        errors.append("instrumentation result missing overlaps list")
+        overlaps = []
+    expected_pairs = {tuple(sorted(pair)): list(pair)
+                      for pair in scenario.get("non_overlapping", [])}
+    seen_pairs = {}
+    for index, item in enumerate(overlaps):
+        if not (isinstance(item, dict) and isinstance(item.get("first"), str)
+                and isinstance(item.get("second"), str)):
+            errors.append(f"instrumentation overlaps[{index}] is malformed")
+            continue
+        key = tuple(sorted((item["first"], item["second"])))
+        if key not in expected_pairs:
+            errors.append(f"instrumentation returned unexpected overlap pair: "
+                          f"{item['first']}, {item['second']}")
+            continue
+        if key in seen_pairs:
+            errors.append(f"instrumentation returned duplicate overlap pair: "
+                          f"{item['first']}, {item['second']}")
+            continue
+        seen_pairs[key] = item
+    for key, pair in expected_pairs.items():
+        if key not in seen_pairs:
+            errors.append(f"instrumentation overlap evidence missing: {pair[0]}, {pair[1]}")
+    for key, item in seen_pairs.items():
+        pair = expected_pairs[key]
+        errors.extend(validate_overlap_evidence(pair[0], pair[1], item))
+    return errors
+
+
+def validate_cell_result(scenario, cell, result, state_name, state_size, spec):
+    errors = []
+    if result.get("ok") is not True:
+        detail = result.get("errors")
+        if isinstance(detail, list) and detail:
+            errors.extend(str(item) for item in detail)
+        else:
+            errors.append("instrumentation result ok is not true")
+        return errors
+    errors.extend(validate_geometry_evidence(scenario, result))
     window = result.get("window") or {}
     expected = cell
     if state_name != expected["posture"]:
@@ -773,19 +1006,23 @@ def validate_cell_result(cell, result, state_name, state_size, spec):
 
 def capture_screenshot(tools, serial, destination):
     remote = "/data/local/tmp/sill-ui-gate.png"
-    adb(tools, serial, "shell", "screencap", "-p", remote, timeout=60)
-    adb(tools, serial, "pull", remote, str(destination), timeout=60)
-    subprocess.run([str(tools["adb"]), "-s", serial, "shell", "rm", "-f", remote],
-                   capture_output=True, timeout=30)
-    return Path(destination).read_bytes()
+    try:
+        adb(tools, serial, "shell", "screencap", "-p", remote, timeout=60)
+        adb(tools, serial, "pull", remote, str(destination), timeout=60)
+        return Path(destination).read_bytes()
+    finally:
+        subprocess.run([str(tools["adb"]), "-s", serial, "shell", "rm", "-f", remote],
+                       capture_output=True, timeout=30)
 
 
 def run_gate_inner(args, scenario, report, out_dir):
     with tempfile.TemporaryDirectory(prefix="sill-ui-gate-") as folder:
         work = Path(folder)
         started = False
+        serial = None
+        installed = []
         primary_error = None
-        cleanup_error = None
+        cleanup_errors = []
         try:
             tools = discover_tools(args)
             raw_spec = load_spec(args.spec)
@@ -830,10 +1067,11 @@ def run_gate_inner(args, scenario, report, out_dir):
 
             serial = start_avd(tools, temp_spec, args)
             started = True
-            uninstall_package(tools, serial, scenario["target_package"])
-            uninstall_package(tools, serial, scenario["test_package"])
+            ensure_packages_absent(list_installed_packages(tools, serial), scenario)
             install_apk(tools, serial, app_signed)
+            installed.append(scenario["target_package"])
             install_apk(tools, serial, test_signed)
+            installed.append(scenario["test_package"])
 
             images = []
             for cell in cells:
@@ -875,7 +1113,8 @@ def run_gate_inner(args, scenario, report, out_dir):
                     "ok": False,
                 }
                 report["cells"].append(cell_report)
-                errors = validate_cell_result(cell, result, state_name, state_size, spec)
+                errors = validate_cell_result(
+                    scenario, cell, result, state_name, state_size, spec)
                 if result.get("target_package") != scenario["target_package"]:
                     errors.append(f"instrumentation reported package "
                                   f"{result.get('target_package')}")
@@ -906,20 +1145,27 @@ def run_gate_inner(args, scenario, report, out_dir):
             primary_error = error
         finally:
             if started:
+                tools_for_cleanup = locals().get("tools")
+                spec_for_cleanup = locals().get("temp_spec")
+                if installed and serial is not None:
+                    try:
+                        remove_installed_packages(tools_for_cleanup, serial, installed)
+                    except Exception as error:
+                        cleanup_errors.append(f"package cleanup failed: {error}")
                 try:
-                    tools_for_cleanup = locals().get("tools")
-                    spec_for_cleanup = locals().get("temp_spec")
                     if tools_for_cleanup is not None and spec_for_cleanup is not None:
                         stop_avd(tools_for_cleanup, spec_for_cleanup, args)
                 except Exception as error:
-                    cleanup_error = error
-        if cleanup_error is not None:
+                    cleanup_errors.append(f"emulator cleanup failed: {error}")
+        if cleanup_errors:
+            cleanup_text = "; ".join(cleanup_errors)
             if primary_error is None:
-                primary_error = cleanup_error
+                primary_error = GateError(cleanup_errors)
             elif isinstance(primary_error, GateError):
-                primary_error = GateError(primary_error.errors + [f"cleanup failed: {cleanup_error}"])
+                primary_error = GateError(
+                    primary_error.errors + [f"cleanup failed: {cleanup_text}"])
             else:
-                primary_error = GateError([str(primary_error), f"cleanup failed: {cleanup_error}"])
+                primary_error = GateError([str(primary_error), f"cleanup failed: {cleanup_text}"])
         if primary_error is not None:
             raise primary_error
 

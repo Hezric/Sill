@@ -124,11 +124,14 @@ and test APKs with one temporary debug certificate, runs the four mandatory
 cells `cover-light`, `cover-dark`, `inner-light`, and `inner-dark`, rechecks
 the emulator runtime display gates after every fold or unfold switch, and
 verifies the actual window width, night mode, full-screen PNG capture, and
-geometry assertions. It writes `app-ui-matrix.png` and `report.json` only to
+geometry assertions, including complete per-anchor and per-overlap evidence. It writes `app-ui-matrix.png` and `report.json` only to
 the requested output directory outside Git. The delivered app APK receives
 no probe code or extra permission, and its original bytes stay unchanged.
 Software-only CI uses `--allow-software-gpu` with the same
-`qa/emulator.json` profile. [ui_lint.py](../../tools/ui_lint.py) rejects
+`qa/emulator.json` profile. The runner refuses an AVD that already contains
+the target or test package instead of uninstalling existing data, and removes
+only packages installed by that run before shutting down the AVD it started.
+[ui_lint.py](../../tools/ui_lint.py) rejects
 horizontal `LinearLayout` layouts that mix a `match_parent` child with a
 positive-`weight` sibling. See [the emulator guide](../emulator.md) for the
 command, scenario fields, and verification behavior.

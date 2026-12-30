@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import zlib
 
@@ -102,6 +103,9 @@ class ScenarioTest(unittest.TestCase):
         bad_pair = copy.deepcopy(base)
         bad_pair["non_overlapping"] = [["rate_title", "missing"]]
         cases.append(bad_pair)
+        same_packages = copy.deepcopy(base)
+        same_packages["test_package"] = same_packages["target_package"]
+        cases.append(same_packages)
         duplicate_pair = copy.deepcopy(base)
         duplicate_pair["non_overlapping"] = [["rate_title", "rate_value"],
                                              ["rate_value", "rate_title"]]
@@ -170,6 +174,14 @@ class LintTest(unittest.TestCase):
         fill_parent = self.BAD.replace('android:layout_width="match_parent"',
                                        'android:layout_width="fill_parent"')
         self.assertEqual(len(lint.lint_xml_text(fill_parent, "legacy.xml")), 1)
+        qualified = self.BAD.replace("<LinearLayout", "<android.widget.LinearLayout")
+        qualified = qualified.replace("</LinearLayout>", "</android.widget.LinearLayout>")
+        findings = lint.lint_xml_text(qualified, "qualified.xml")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("android.widget.LinearLayout", findings[0])
+        qualified_good = self.GOOD.replace("<LinearLayout", "<android.widget.LinearLayout")
+        qualified_good = qualified_good.replace("</LinearLayout>", "</android.widget.LinearLayout>")
+        self.assertEqual(lint.lint_xml_text(qualified_good, "qualified-good.xml"), [])
         self.assertIn("invalid XML", lint.lint_xml_text("<LinearLayout>", "broken.xml")[0])
 
     def test_repository_and_fixture_layouts(self):
@@ -257,6 +269,329 @@ class PngTest(unittest.TestCase):
             self.assertTrue(gate.image_stats(matrix)["non_blank"])
             with self.assertRaises(ValueError):
                 gate.compose_matrix(cells[:3], images[:3], destination)
+
+
+class EvidenceTest(unittest.TestCase):
+    CUR = (12, 200, 916, 300)
+    SAFE = [0, 84, 1080, 2448]
+
+    @classmethod
+    def make_result(cls):
+        scenario = scenario_data()
+        anchors = []
+        for spec in scenario["anchors"]:
+            text = spec["kind"] == "text"
+            anchors.append({
+                "id": spec["id"],
+                "kind": spec["kind"],
+                "found": True,
+                "matches": 1,
+                "attached": True,
+                "shown": True,
+                "alpha": 1.0,
+                "ancestor_alpha": 1.0,
+                "width_px": 904,
+                "height_px": 100,
+                "content_width_px": 872,
+                "content_height_px": 80,
+                "text": spec.get("text") if text else None,
+                "is_text_view": text,
+                "has_layout": text,
+                "lines": 1 if text else -1,
+                "max_lines": spec["max_lines"] if text else -1,
+                "ellipsis": 0 if text else -1,
+                "line_right": 420.0 if text else -1.0,
+                "line_bottom": 60.0 if text else -1.0,
+                "layout_width_px": 872 if text else -1,
+                "layout_height_px": 60 if text else -1,
+                "screen_rect": list(cls.CUR),
+                "visible_rect": list(cls.CUR),
+                "full_rect": list(cls.CUR),
+                "safe_rect": list(cls.SAFE),
+                "errors": [],
+            })
+        overlaps = [{
+            "first": "rate_title",
+            "second": "rate_value",
+            "ancestor_containment": False,
+            "overlap": False,
+            "first_rect": [12, 200, 400, 300],
+            "second_rect": [450, 200, 916, 300],
+            "errors": [],
+        }]
+        spec = gate.derived_spec(json.loads((ROOT / "qa/emulator.json").read_text(
+            encoding="utf8")))
+        cell = gate.cell_specs(spec)[0]
+        result = {
+            "ok": True,
+            "scenario": scenario["name"],
+            "target_package": scenario["target_package"],
+            "window": {
+                "screen_width_dp": cell["width_dp"],
+                "screen_height_dp": 840,
+                "density_dpi": spec["display"]["density"],
+                "night_mode": cell["night"],
+                "window_width_px": cell["width_px"],
+                "window_height_px": cell["height_px"],
+                "display_width_px": cell["width_px"],
+                "display_height_px": cell["height_px"],
+            },
+            "anchors": anchors,
+            "overlaps": overlaps,
+            "errors": [],
+        }
+        return scenario, spec, cell, result
+
+    def test_complete_evidence_passes(self):
+        scenario, spec, cell, result = self.make_result()
+        self.assertEqual(gate.validate_geometry_evidence(scenario, result), [])
+        self.assertEqual(gate.validate_cell_result(
+            scenario, cell, result, "CLOSED", [1080, 2520], spec), [])
+
+    def test_missing_anchor_or_overlap_fails(self):
+        scenario, spec, cell, result = self.make_result()
+        for anchor in scenario["anchors"]:
+            missing = copy.deepcopy(result)
+            missing["anchors"] = [item for item in missing["anchors"]
+                                  if item["id"] != anchor["id"]]
+            errors = gate.validate_cell_result(
+                scenario, cell, missing, "CLOSED", [1080, 2520], spec)
+            self.assertTrue(any(f"anchor evidence missing: {anchor['id']}" in error
+                                for error in errors), errors)
+        no_anchors = copy.deepcopy(result)
+        del no_anchors["anchors"]
+        self.assertTrue(any("missing anchors list" in error
+                            for error in gate.validate_cell_result(
+                                scenario, cell, no_anchors, "CLOSED", [1080, 2520], spec)))
+        no_overlaps = copy.deepcopy(result)
+        no_overlaps["overlaps"] = []
+        errors = gate.validate_cell_result(
+            scenario, cell, no_overlaps, "CLOSED", [1080, 2520], spec)
+        self.assertTrue(any("overlap evidence missing: rate_title, rate_value" in error
+                            for error in errors), errors)
+        del no_overlaps["overlaps"]
+        self.assertTrue(any("missing overlaps list" in error
+                            for error in gate.validate_cell_result(
+                                scenario, cell, no_overlaps, "CLOSED", [1080, 2520], spec)))
+
+    def test_forged_or_failed_evidence_fails(self):
+        scenario, spec, cell, result = self.make_result()
+        extra_anchor = copy.deepcopy(result)
+        forged = copy.deepcopy(extra_anchor["anchors"][0])
+        forged["id"] = "forged_anchor"
+        extra_anchor["anchors"].append(forged)
+        self.assertTrue(any("unexpected anchor: forged_anchor" in error
+                            for error in gate.validate_geometry_evidence(scenario, extra_anchor)))
+        duplicate_anchor = copy.deepcopy(result)
+        duplicate_anchor["anchors"].append(copy.deepcopy(duplicate_anchor["anchors"][0]))
+        self.assertTrue(any("duplicate anchor: rate_title" in error
+                            for error in gate.validate_geometry_evidence(scenario, duplicate_anchor)))
+        zero_width = copy.deepcopy(result)
+        zero_width["anchors"][0]["width_px"] = 0
+        self.assertTrue(any("width_px is 0, expected > 0" in error
+                            for error in gate.validate_geometry_evidence(scenario, zero_width)))
+        clipped = copy.deepcopy(result)
+        clipped["anchors"][0]["visible_rect"] = [12, 200, 500, 300]
+        self.assertTrue(any("visible_rect" in error
+                            for error in gate.validate_geometry_evidence(scenario, clipped)))
+        extra_overlap = copy.deepcopy(result)
+        extra_overlap["overlaps"].append({
+            "first": "rate_title", "second": "rate_caption",
+            "ancestor_containment": False, "overlap": False,
+            "first_rect": [12, 200, 400, 300],
+            "second_rect": [450, 200, 916, 300], "errors": [],
+        })
+        self.assertTrue(any("unexpected overlap pair" in error
+                            for error in gate.validate_geometry_evidence(scenario, extra_overlap)))
+        failed_overlap = copy.deepcopy(result)
+        failed_overlap["overlaps"][0]["overlap"] = True
+        self.assertTrue(any("reported overlap" in error
+                            for error in gate.validate_geometry_evidence(scenario, failed_overlap)))
+        intersecting = copy.deepcopy(result)
+        intersecting["overlaps"][0]["second_rect"] = [300, 200, 916, 300]
+        self.assertTrue(any("rects intersect" in error
+                            for error in gate.validate_geometry_evidence(scenario, intersecting)))
+
+
+class RunLifecycleTest(unittest.TestCase):
+    @staticmethod
+    def args(folder):
+        app = Path(folder) / "app.apk"
+        test = Path(folder) / "test.apk"
+        app.write_bytes(b"app")
+        test.write_bytes(b"test")
+        return argparse.Namespace(
+            apk=app,
+            test_apk=test,
+            test_source=None,
+            scenario=FIXTURE / "scenario.json",
+            out_dir=Path(folder) / "out",
+            spec=ROOT / "qa/emulator.json",
+            sdk=None,
+            cores=None,
+            memory=None,
+            port=None,
+            allow_software_gpu=False,
+        )
+
+    def run_gate_with_mocks(self, args, events, packages, install_fail=None,
+                            cell_failure=False):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        scenario = gate.load_scenario(args.scenario)
+
+        def fake_emulator(command, spec_path, tools, call_args, timeout=360):
+            events.append(f"emulator:{command}")
+            if command == "status":
+                return {"avd": "SillQA", "serial": None}
+            if command == "up":
+                return {"avd": "SillQA", "serial": "emulator-5580", "reused": False}
+            if command == "down":
+                return ""
+            raise AssertionError(command)
+
+        def fake_install(tools, serial, path):
+            events.append(f"install:{Path(path).name}")
+            if install_fail and install_fail in Path(path).name:
+                raise RuntimeError("simulated install failure")
+            return "Success"
+
+        def fake_remove(tools, serial, names):
+            events.append("remove:" + ",".join(names))
+
+        def fake_read_posture(tools, serial):
+            if cell_failure:
+                raise RuntimeError("simulated cell failure")
+            return "CLOSED"
+
+        patches = [
+            patch.object(gate, "discover_tools", return_value={"sdk": ROOT}),
+            patch.object(gate, "create_debug_keystore"),
+            patch.object(gate, "sign_apk"),
+            patch.object(gate, "run_emulator", side_effect=fake_emulator),
+            patch.object(gate, "list_installed_packages", return_value=set(packages)),
+            patch.object(gate, "install_apk", side_effect=fake_install),
+            patch.object(gate, "remove_installed_packages", side_effect=fake_remove),
+            patch.object(gate, "stop_avd", side_effect=lambda *a, **k: events.append("stop")),
+            patch.object(gate, "read_posture", side_effect=fake_read_posture),
+        ]
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            for item in patches:
+                item.start()
+            try:
+                code = gate.run_gate(args)
+            finally:
+                for item in reversed(patches):
+                    item.stop()
+        report = json.loads((args.out_dir / "report.json").read_text(encoding="utf8"))
+        return code, report
+
+    def test_existing_target_package_refused_without_uninstall(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events = []
+            code, report = self.run_gate_with_mocks(
+                args, events, ["org.example.ratecard"])
+            self.assertEqual(code, 1)
+            self.assertFalse(report["ok"])
+            self.assertTrue(any("already has package(s) installed: org.example.ratecard" in error
+                                and "clean or dedicated AVD" in error
+                                for error in report["errors"]), report["errors"])
+            self.assertFalse(any(event.startswith("install:") for event in events))
+            self.assertFalse(any(event.startswith("remove:") for event in events))
+            self.assertEqual(events[-1], "stop")
+
+    def test_existing_test_package_refused_without_uninstall(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events = []
+            code, report = self.run_gate_with_mocks(
+                args, events, ["unrelated.package", "org.example.ratecard.gate"])
+            self.assertEqual(code, 1)
+            self.assertTrue(any("already has package(s) installed: org.example.ratecard.gate" in error
+                                for error in report["errors"]), report["errors"])
+            self.assertFalse(any(event.startswith("install:") for event in events))
+            self.assertFalse(any(event.startswith("remove:") for event in events))
+
+    def test_cleanup_removes_only_packages_installed_this_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events = []
+            code, report = self.run_gate_with_mocks(
+                args, events, ["unrelated.package"], cell_failure=True)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("simulated cell failure" in error
+                                for error in report["errors"]), report["errors"])
+            installs = [event for event in events if event.startswith("install:")]
+            self.assertEqual(installs, ["install:app-signed.apk", "install:test-signed.apk"])
+            removes = [event for event in events if event.startswith("remove:")]
+            self.assertEqual(removes,
+                             ["remove:org.example.ratecard,org.example.ratecard.gate"])
+            self.assertLess(events.index(removes[0]), events.index("stop"))
+
+    def test_failed_test_install_cleans_only_app_installed_this_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events = []
+            code, report = self.run_gate_with_mocks(
+                args, events, [], install_fail="test-signed.apk")
+            self.assertEqual(code, 1)
+            self.assertTrue(any("simulated install failure" in error
+                                for error in report["errors"]), report["errors"])
+            removes = [event for event in events if event.startswith("remove:")]
+            self.assertEqual(removes, ["remove:org.example.ratecard"])
+            self.assertEqual(events[-1], "stop")
+
+    def test_remove_installed_packages_targets_only_given_packages(self):
+        calls = []
+
+        def fake_adb(tools, serial, *parts, **kwargs):
+            calls.append(parts)
+            return "Success"
+
+        with patch.object(gate, "adb", side_effect=fake_adb):
+            gate.remove_installed_packages({}, "emulator-5580", ["a.b"])
+        self.assertEqual(calls, [("uninstall", "a.b")])
+
+    def test_list_installed_packages_includes_retained_packages(self):
+        calls = []
+
+        def fake_adb(tools, serial, *parts, **kwargs):
+            calls.append(parts)
+            if "-u" in parts:
+                return "package:org.example.ratecard\npackage:other.app"
+            return "package:other.app"
+
+        with patch.object(gate, "adb", side_effect=fake_adb):
+            packages = gate.list_installed_packages({}, "emulator-5580")
+        self.assertEqual(packages, {"org.example.ratecard", "other.app"})
+        self.assertEqual(calls, [("shell", "pm", "list", "packages"),
+                                 ("shell", "pm", "list", "packages", "-u")])
+
+    def test_screenshot_cleanup_runs_when_pull_fails(self):
+        calls = []
+        rm_calls = []
+
+        def fake_adb(tools, serial, *parts, **kwargs):
+            calls.append(parts)
+            if parts[0] == "pull":
+                raise RuntimeError("pull failed")
+            return ""
+
+        def fake_run(command, **kwargs):
+            rm_calls.append(command)
+            return argparse.Namespace(returncode=0)
+
+        with patch.object(gate, "adb", side_effect=fake_adb), \
+                patch.object(gate.subprocess, "run", side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, "pull failed"):
+                gate.capture_screenshot({"adb": "adb"}, "emulator-5580", Path("unused"))
+        self.assertEqual(calls[0][:2], ("shell", "screencap"))
+        self.assertEqual(len(rm_calls), 1)
+        command = [str(part) for part in rm_calls[0]]
+        self.assertIn("rm", command)
+        self.assertIn("-f", command)
+        self.assertIn("/data/local/tmp/sill-ui-gate.png", command)
 
 
 class GateHostTest(unittest.TestCase):

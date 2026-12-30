@@ -119,13 +119,21 @@ The gate always runs the four mandatory cells in order: `cover-light`,
 switch it reruns the emulator runtime gates for one active physical display,
 posture mapping, and no `Override size`. Each cell runs the instrumentation
 assertions on the main thread, verifies the actual window width in dp and
-pixels plus the actual night mode match the cell, captures a full-screen PNG,
-and checks that it decodes, matches the current form factor, and is not blank.
-Any missing cell, wrong posture, wrong theme, blank image, or geometry failure
-exits nonzero. Success writes per-cell PNGs, `app-ui-matrix.png` with labelled
-cells, and `report.json` to `--out-dir`; keep those artifacts outside Git.
-The runner shuts down only the AVD it started, waits for it to stop, and
-removes temporary state on both success and failure.
+pixels plus the actual night mode match the cell, and cross-checks that every
+declared anchor and non-overlap pair appears in the returned evidence with
+passing geometry; missing, extra, duplicate, or failed evidence fails the
+cell. It then captures a full-screen PNG and checks that it decodes, matches
+the current form factor, and is not blank. Any missing cell, wrong posture,
+wrong theme, blank image, or geometry failure exits nonzero. Success writes
+per-cell PNGs, `app-ui-matrix.png` with labelled cells, and `report.json` to
+`--out-dir`; keep those artifacts outside Git.
+
+Before installing, the runner lists active and retained packages on the booted
+AVD and fails closed if either the scenario target package or test package is
+already present, leaving existing app data untouched; use a clean or dedicated
+AVD. Packages installed by this run are uninstalled in the finalizer before
+the AVD it started is shut down, and temporary state is removed on both
+success and failure.
 
 The reusable platform-only base lives in
 [`instrumentation/com/hezric/sill/UiGeometry.java`](../instrumentation/com/hezric/sill/UiGeometry.java)

@@ -43,7 +43,7 @@ def parse_weight(value):
 def inspect_layout(root, source):
     findings = []
     for element in root.iter():
-        if local(element.tag) != "LinearLayout":
+        if local(element.tag) not in ("LinearLayout", "android.widget.LinearLayout"):
             continue
         orientation = attr(element, "orientation") or "horizontal"
         if orientation != "horizontal":
