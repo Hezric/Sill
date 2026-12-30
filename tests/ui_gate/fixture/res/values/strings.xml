@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Rate preview</string>
+    <string name="screen_heading">Preview balance</string>
+    <string name="rate_title">Monthly rate</string>
+    <string name="rate_value">60%</string>
+    <string name="rate_caption">Preview only.</string>
+    <string name="rate_slider_label">Rate slider</string>
+</resources>

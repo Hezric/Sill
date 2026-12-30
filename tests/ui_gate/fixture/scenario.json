@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "name": "rate-card",
+  "target_package": "org.example.ratecard",
+  "test_package": "org.example.ratecard.gate",
+  "instrumentation": "org.example.ratecard.gate.RateCardInstrumentation",
+  "activity": "org.example.ratecard.MainActivity",
+  "anchors": [
+    {
+      "id": "rate_title",
+      "kind": "text",
+      "text": "Monthly rate",
+      "max_lines": 1
+    },
+    {
+      "id": "rate_value",
+      "kind": "text",
+      "text": "60%",
+      "max_lines": 1
+    },
+    {
+      "id": "rate_slider",
+      "kind": "view"
+    },
+    {
+      "id": "rate_caption",
+      "kind": "text",
+      "text": "Preview only.",
+      "max_lines": 1
+    }
+  ],
+  "non_overlapping": [
+    ["rate_title", "rate_value"]
+  ]
+}

@@ -1,0 +1,1002 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Run the four-form foldable UI geometry gate against an unsigned Android APK."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+import emulator as emu
+
+EMULATOR = TOOLS / "emulator.py"
+SIGNER = TOOLS / "UiGateSigner.java"
+INSTRUMENTATION = ROOT / "instrumentation"
+CELL_NAMES = ("cover-light", "cover-dark", "inner-light", "inner-dark")
+CELL_SHAPES = (
+    ("cover-light", "CLOSED", False),
+    ("cover-dark", "CLOSED", True),
+    ("inner-light", "OPENED", False),
+    ("inner-dark", "OPENED", True),
+)
+PACKAGE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
+NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
+ANCHOR_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+class GateError(Exception):
+    def __init__(self, errors):
+        if isinstance(errors, str):
+            errors = [errors]
+        self.errors = list(errors)
+        super().__init__("; ".join(self.errors))
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def unique_pairs(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate JSON field")
+    return obj
+
+
+def fields(obj, required, optional=()):
+    require(isinstance(obj, dict), "expected JSON object")
+    require(set(required) <= set(obj) <= set(required) | set(optional),
+            f"expected fields {required}, optional {optional}")
+
+
+def validate_scenario(data):
+    fields(data, ("schema_version", "name", "target_package", "test_package",
+                  "instrumentation", "activity", "anchors"), ("non_overlapping",))
+    require(data["schema_version"] == 1 and type(data["schema_version"]) is int,
+            "expected schema_version 1")
+    require(isinstance(data["name"], str) and NAME_PATTERN.fullmatch(data["name"]),
+            "invalid scenario name")
+    for key in ("target_package", "test_package", "instrumentation", "activity"):
+        require(isinstance(data[key], str) and PACKAGE_PATTERN.fullmatch(data[key]),
+                f"invalid {key}")
+    anchors = data["anchors"]
+    require(isinstance(anchors, list) and 1 <= len(anchors) <= 256,
+            "anchors must be a nonempty list")
+    ids = set()
+    for anchor in anchors:
+        fields(anchor, ("id", "kind"), ("text", "max_lines", "allow_ellipsis"))
+        require(isinstance(anchor["id"], str) and ANCHOR_ID_PATTERN.fullmatch(anchor["id"]),
+                "invalid anchor id")
+        require(anchor["id"] not in ids, f"duplicate anchor id: {anchor['id']}")
+        ids.add(anchor["id"])
+        require(anchor["kind"] in ("text", "view"), "anchor kind must be text or view")
+        if anchor["kind"] == "text":
+            require("max_lines" in anchor and type(anchor["max_lines"]) is int
+                    and 1 <= anchor["max_lines"] <= 100, "text anchor needs max_lines 1..100")
+            if "text" in anchor:
+                require(isinstance(anchor["text"], str) and len(anchor["text"]) <= 500,
+                        "anchor text must be a bounded string")
+            if "allow_ellipsis" in anchor:
+                require(type(anchor["allow_ellipsis"]) is bool, "allow_ellipsis must be boolean")
+        else:
+            require("text" not in anchor and "max_lines" not in anchor
+                    and "allow_ellipsis" not in anchor, "view anchor only accepts id and kind")
+    pairs = data.get("non_overlapping", [])
+    require(isinstance(pairs, list), "non_overlapping must be a list")
+    seen = set()
+    for pair in pairs:
+        require(isinstance(pair, list) and len(pair) == 2
+                and all(isinstance(value, str) for value in pair),
+                "non_overlapping entries must be id pairs")
+        require(pair[0] != pair[1], "non_overlapping pair must name two anchors")
+        require(all(value in ids for value in pair), "non_overlapping references unknown anchor")
+        key = tuple(sorted(pair))
+        require(key not in seen, "duplicate non_overlapping pair")
+        seen.add(key)
+    return data
+
+
+def load_scenario(path):
+    data = json.loads(Path(path).read_text(encoding="utf8"), object_pairs_hook=unique_pairs)
+    return validate_scenario(data)
+
+
+def load_spec(path):
+    raw = json.loads(Path(path).read_text(encoding="utf8"), object_pairs_hook=unique_pairs)
+    emu.validate(raw)
+    return raw
+
+
+def derived_spec(raw):
+    emu.validate(raw)
+    spec = json.loads(json.dumps(raw))
+    spec["provisions"] = []
+    settings = dict(spec.get("settings", {}))
+    settings.pop("night", None)
+    if settings:
+        spec["settings"] = settings
+    else:
+        spec.pop("settings", None)
+    emu.validate(spec)
+    return spec
+
+
+def cell_specs(spec):
+    display = spec["display"]
+    density = display["density"]
+    cells = []
+    for name, posture, night in CELL_SHAPES:
+        if posture == "CLOSED":
+            width = display["fold_width"]
+            height = display["fold_height"]
+        else:
+            width = display["width"]
+            height = display["height"]
+        width_dp = (width * 160 + density // 2) // density
+        cells.append({
+            "name": name,
+            "posture": posture,
+            "night": "yes" if night else "no",
+            "night_bool": night,
+            "width_px": width,
+            "height_px": height,
+            "width_dp": width_dp,
+        })
+    return cells
+
+
+def find_tool(directory, name):
+    found = shutil.which(name, path=str(directory))
+    require(found, f"missing SDK tool: {Path(directory) / name}")
+    return Path(found)
+
+
+def java_tool(name):
+    home = os.getenv("JAVA_HOME")
+    if home:
+        found = shutil.which(name, path=str(Path(home) / "bin"))
+        if found:
+            return Path(found)
+    found = shutil.which(name)
+    require(found, f"missing Java tool: {name}")
+    return Path(found)
+
+
+def discover_tools(args):
+    sdk = args.sdk or os.getenv("ANDROID_SDK_ROOT") or os.getenv("ANDROID_HOME")
+    require(sdk, "set --sdk, ANDROID_SDK_ROOT or ANDROID_HOME")
+    root = Path(sdk).resolve(strict=True)
+    build_tools = Path(os.getenv("ANDROID_BUILD_TOOLS", root / "build-tools/35.0.1"))
+    require(build_tools.is_dir(), f"missing build-tools: {build_tools}")
+    android_jar = Path(os.getenv("ANDROID_JAR", root / "platforms/android-35/android.jar"))
+    require(android_jar.is_file(), f"missing android.jar: {android_jar}")
+    d8_jar = build_tools / "lib" / "d8.jar"
+    signer_jar = build_tools / "lib" / "apksigner.jar"
+    require(d8_jar.is_file() and signer_jar.is_file(), "missing build-tools jars")
+    return {
+        "sdk": root,
+        "adb": find_tool(root / "platform-tools", "adb"),
+        "aapt2": find_tool(build_tools, "aapt2"),
+        "zipalign": find_tool(build_tools, "zipalign"),
+        "android_jar": android_jar,
+        "d8_jar": d8_jar,
+        "signer_jar": signer_jar,
+        "java": java_tool("java"),
+        "javac": java_tool("javac"),
+        "keytool": java_tool("keytool"),
+    }
+
+
+def run_command(command, timeout=300):
+    result = subprocess.run([str(part) for part in command], capture_output=True,
+                            text=True, encoding="utf8", errors="replace", timeout=timeout)
+    if result.returncode != 0:
+        name = Path(str(command[0])).name
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"{name} failed ({result.returncode}): {detail}")
+    return result.stdout.strip()
+
+
+def build_unsigned_apk(tools, manifest, java_sources, output, res_dir=None, min_api="31"):
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="sill-apk-build-") as folder:
+        work = Path(folder)
+        gen = work / "gen"
+        gen.mkdir()
+        base = work / "base.apk"
+        link = [tools["aapt2"], "link", "-I", tools["android_jar"],
+                "--manifest", str(manifest), "--java", gen, "-o", base]
+        if res_dir is not None:
+            resources = work / "resources.zip"
+            run_command([tools["aapt2"], "compile", "--dir", res_dir, "-o", resources])
+            link.append(resources)
+        run_command(link)
+        sources = [Path(path) for path in java_sources] + sorted(gen.rglob("*.java"))
+        if sources:
+            classes = work / "classes"
+            classes.mkdir()
+            run_command([tools["javac"], "--release", "11", "-Xlint:all", "-Werror",
+                         "-encoding", "UTF-8", "-cp", tools["android_jar"],
+                         "-d", classes, *sources])
+            dex = work / "dex"
+            dex.mkdir()
+            class_files = sorted(classes.rglob("*.class"))
+            run_command([tools["java"], "-cp", tools["d8_jar"],
+                         "com.android.tools.r8.D8", "--min-api", min_api,
+                         "--lib", tools["android_jar"], "--output", dex, *class_files])
+            packaged = work / "packaged.apk"
+            shutil.copyfile(base, packaged)
+            with zipfile.ZipFile(packaged, "a", zipfile.ZIP_DEFLATED) as archive:
+                archive.write(dex / "classes.dex", "classes.dex")
+            shutil.copyfile(packaged, output)
+        else:
+            shutil.copyfile(base, output)
+    return output
+
+
+def collect_test_sources(test_source):
+    sources = sorted(INSTRUMENTATION.rglob("*.java"))
+    if test_source is not None:
+        source = Path(test_source)
+        if source.is_dir():
+            sources.extend(sorted(source.rglob("*.java")))
+        elif source.is_file():
+            sources.append(source)
+        else:
+            raise ValueError(f"test source does not exist: {source}")
+    require(sources, "no test or instrumentation Java sources found")
+    return sources
+
+
+def build_test_apk(tools, scenario, test_source, output):
+    with tempfile.TemporaryDirectory(prefix="sill-ui-test-manifest-") as folder:
+        manifest = Path(folder) / "AndroidManifest.xml"
+        manifest.write_text(
+            "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" "
+            f"package=\"{scenario['test_package']}\">\n"
+            "    <uses-sdk android:minSdkVersion=\"31\" android:targetSdkVersion=\"35\" />\n"
+            "    <application android:label=\"UI gate test\" />\n"
+            f"    <instrumentation android:name=\"{scenario['instrumentation']}\" "
+            f"android:targetPackage=\"{scenario['target_package']}\" />\n"
+            "</manifest>\n", encoding="utf8", newline="\n")
+        return build_unsigned_apk(tools, manifest, collect_test_sources(test_source), output)
+
+
+def create_debug_keystore(tools, path, passphrase, alias):
+    run_command([tools["keytool"], "-genkeypair", "-noprompt",
+                 "-keystore", path, "-storetype", "PKCS12",
+                 "-storepass", passphrase, "-keypass", passphrase,
+                 "-alias", alias, "-keyalg", "RSA", "-keysize", "2048",
+                 "-validity", "10000",
+                 "-dname", "CN=UI Gate, OU=QA, O=Example, L=Local, ST=Local, C=US"])
+
+
+def sign_apk(tools, unsigned, output, key, alias, passphrase):
+    aligned = Path(str(output) + "-aligned")
+    run_command([tools["zipalign"], "-f", "-p", "4", str(unsigned), aligned])
+    run_command([tools["java"], str(SIGNER), str(tools["java"]), str(tools["signer_jar"]),
+                 str(key), alias, passphrase, str(aligned), str(output)])
+    return output
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class Image:
+    def __init__(self, width, height, rgb):
+        require(width > 0 and height > 0 and len(rgb) == width * height * 3,
+                "invalid image buffer")
+        self.width = width
+        self.height = height
+        self.rgb = bytearray(rgb)
+
+
+def encode_png(image):
+    stride = image.width * 3
+    raw = bytearray((stride + 1) * image.height)
+    for y in range(image.height):
+        offset = y * (stride + 1)
+        raw[offset] = 0
+        raw[offset + 1:offset + 1 + stride] = image.rgb[y * stride:(y + 1) * stride]
+
+    def chunk(kind, payload):
+        return (struct.pack(">I", len(payload)) + kind + payload
+                + struct.pack(">I", zlib.crc32(kind + payload) & 0xffffffff))
+
+    header = struct.pack(">IIBBBBB", image.width, image.height, 8, 2, 0, 0, 0)
+    return (PNG_SIGNATURE + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+
+
+def decode_png(data, max_size=4096):
+    require(data.startswith(PNG_SIGNATURE), "invalid PNG signature")
+    position = len(PNG_SIGNATURE)
+    header = None
+    compressed = []
+    ended = False
+    while position < len(data):
+        require(position + 12 <= len(data), "truncated PNG chunk")
+        length = struct.unpack(">I", data[position:position + 4])[0]
+        kind = data[position + 4:position + 8]
+        start = position + 8
+        end = start + length
+        require(end + 4 <= len(data), "truncated PNG payload")
+        payload = data[start:end]
+        expected = struct.unpack(">I", data[end:end + 4])[0]
+        require((zlib.crc32(kind + payload) & 0xffffffff) == expected, "invalid PNG chunk CRC")
+        position = end + 4
+        if kind == b"IHDR":
+            require(header is None and length == 13, "invalid PNG header")
+            header = struct.unpack(">IIBBBBB", payload)
+        elif kind == b"IDAT":
+            compressed.append(payload)
+        elif kind == b"IEND":
+            ended = True
+            break
+        else:
+            continue
+    require(header is not None and compressed and ended, "incomplete PNG")
+    width, height, depth, color_type, compression, filtering, interlace = header
+    require(0 < width <= max_size and 0 < height <= max_size, "PNG dimensions out of range")
+    require(depth == 8 and color_type in (2, 6) and compression == 0
+            and filtering == 0 and interlace == 0, "unsupported PNG format")
+    channels = 3 if color_type == 2 else 4
+    bpp = channels
+    stride = width * bpp
+    raw = zlib.decompress(b"".join(compressed))
+    require(len(raw) == height * (stride + 1), "invalid PNG data length")
+    decoded = bytearray(height * stride)
+    previous = bytearray(stride)
+    cursor = 0
+    for y in range(height):
+        filter_type = raw[cursor]
+        cursor += 1
+        row = raw[cursor:cursor + stride]
+        cursor += stride
+        if filter_type == 0:
+            recon = bytearray(row)
+        elif filter_type == 1:
+            recon = bytearray(row)
+            for x in range(bpp, stride):
+                recon[x] = (recon[x] + recon[x - bpp]) & 0xff
+        elif filter_type == 2:
+            recon = bytearray((value + previous[index]) & 0xff
+                              for index, value in enumerate(row))
+        elif filter_type == 3:
+            recon = bytearray(row)
+            for x in range(stride):
+                left = recon[x - bpp] if x >= bpp else 0
+                recon[x] = (recon[x] + ((left + previous[x]) >> 1)) & 0xff
+        elif filter_type == 4:
+            recon = bytearray(row)
+            for x in range(stride):
+                left = recon[x - bpp] if x >= bpp else 0
+                up = previous[x]
+                corner = previous[x - bpp] if x >= bpp else 0
+                estimate = left + up - corner
+                pa = abs(estimate - left)
+                pb = abs(estimate - up)
+                pc = abs(estimate - corner)
+                if pa <= pb and pa <= pc:
+                    predictor = left
+                elif pb <= pc:
+                    predictor = up
+                else:
+                    predictor = corner
+                recon[x] = (recon[x] + predictor) & 0xff
+        else:
+            raise ValueError("unsupported PNG filter")
+        decoded[y * stride:(y + 1) * stride] = recon
+        previous = recon
+    if channels == 4:
+        rgb = bytearray(width * height * 3)
+        rgb[0::3] = decoded[0::4]
+        rgb[1::3] = decoded[1::4]
+        rgb[2::3] = decoded[2::4]
+        return Image(width, height, rgb)
+    return Image(width, height, decoded)
+
+
+def image_stats(image):
+    step = max(1, min(image.width, image.height) // 128)
+    stride = image.width * 3
+    corner = tuple(image.rgb[0:3])
+    colors = set()
+    changed = 0
+    total = 0
+    for y in range(0, image.height, step):
+        row = y * stride
+        for x in range(0, image.width, step):
+            index = row + x * 3
+            pixel = (image.rgb[index], image.rgb[index + 1], image.rgb[index + 2])
+            colors.add(pixel)
+            if pixel != corner:
+                changed += 1
+            total += 1
+    return {
+        "non_blank": changed / total >= 0.002 and len(colors) >= 4,
+        "sample_changed_ratio": round(changed / total, 6),
+        "sample_distinct_colors": len(colors),
+    }
+
+
+def validate_screenshot(data, expected_width, expected_height, source):
+    require(len(data) > 0, f"{source}: empty screenshot")
+    try:
+        image = decode_png(data)
+    except Exception as error:
+        raise ValueError(f"{source}: undecodable screenshot: {error}") from error
+    require(image.width == expected_width and image.height == expected_height,
+            f"{source}: screenshot is {image.width}x{image.height}, expected "
+            f"{expected_width}x{expected_height}")
+    stats = image_stats(image)
+    require(stats["non_blank"], f"{source}: screenshot appears blank {stats}")
+    return image, stats
+
+
+FONT = {
+    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "B": ("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
+    "C": ("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
+    "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
+    "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+    "F": ("11111", "10000", "10000", "11110", "10000", "10000", "10000"),
+    "G": ("01110", "10001", "10000", "10111", "10001", "10001", "01110"),
+    "H": ("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "I": ("01110", "00100", "00100", "00100", "00100", "00100", "01110"),
+    "J": ("00111", "00010", "00010", "00010", "00010", "10010", "01100"),
+    "K": ("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
+    "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
+    "M": ("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
+    "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
+    "O": ("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+    "P": ("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
+    "Q": ("01110", "10001", "10001", "10001", "10101", "10010", "01101"),
+    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+    "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
+    "T": ("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
+    "U": ("10001", "10001", "10001", "10001", "10001", "10001", "01110"),
+    "V": ("10001", "10001", "10001", "10001", "10001", "01010", "00100"),
+    "W": ("10001", "10001", "10001", "10101", "10101", "11011", "10001"),
+    "X": ("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
+    "Y": ("10001", "10001", "01010", "00100", "00100", "00100", "00100"),
+    "Z": ("11111", "00001", "00010", "00100", "01000", "10000", "11111"),
+    "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
+    "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+    "2": ("01110", "10001", "00001", "00010", "00100", "01000", "11111"),
+    "3": ("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+    "4": ("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+    "5": ("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
+    "6": ("00110", "01000", "10000", "11110", "10001", "10001", "01110"),
+    "7": ("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
+    "8": ("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
+    "9": ("01110", "10001", "10001", "01111", "00001", "00010", "01100"),
+    "-": ("00000", "00000", "00000", "11111", "00000", "00000", "00000"),
+    "=": ("00000", "00000", "11111", "00000", "11111", "00000", "00000"),
+    " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
+    ".": ("00000", "00000", "00000", "00000", "00000", "00110", "00110"),
+    ":": ("00000", "00110", "00110", "00000", "00110", "00110", "00000"),
+}
+
+
+def fill_rect(image, x, y, width, height, color):
+    x0 = max(0, x)
+    y0 = max(0, y)
+    x1 = min(image.width, x + width)
+    y1 = min(image.height, y + height)
+    if x0 >= x1 or y0 >= y1:
+        return
+    line = bytes(color) * (x1 - x0)
+    for row in range(y0, y1):
+        start = (row * image.width + x0) * 3
+        image.rgb[start:start + len(line)] = line
+
+
+def draw_text(image, text, x, y, scale, color):
+    cursor = x
+    for character in text.upper():
+        glyph = FONT.get(character, FONT[":"])
+        for row, bits in enumerate(glyph):
+            for column, bit in enumerate(bits):
+                if bit == "1":
+                    fill_rect(image, cursor + column * scale, y + row * scale,
+                              scale, scale, color)
+        cursor += 6 * scale
+    return cursor - x
+
+
+def fit_scale(text, max_width, cap):
+    return max(1, min(cap, max_width // max(1, len(text) * 6)))
+
+
+def compose_matrix(cells, images, destination):
+    by_name = {}
+    for cell in cells:
+        by_name[cell["name"]] = cell
+    require(set(by_name) == set(CELL_NAMES) and len(cells) == 4, "matrix needs all four cells")
+    require(len(images) == 4, "matrix needs four cell images")
+    pad = 32
+    gap = 28
+    header = 150
+    title_band = 96
+    fold = cells[0]["width_px"], cells[0]["height_px"]
+    opened = cells[2]["width_px"], cells[2]["height_px"]
+    row1_width = fold[0] * 2 + gap
+    row2_width = opened[0] * 2 + gap
+    width = pad * 2 + max(row1_width, row2_width)
+    height = pad * 2 + title_band + (header + fold[1]) + gap + (header + opened[1])
+    matrix = Image(width, height, bytearray(width * height * 3))
+    background = (24, 28, 27)
+    panel = (35, 44, 41)
+    border = (110, 150, 135)
+    ink = (240, 244, 242)
+    fill_rect(matrix, 0, 0, width, height, background)
+    draw_text(matrix, "APP UI MATRIX", pad, pad, 8, ink)
+    row1_y = pad + title_band
+    row2_y = row1_y + header + fold[1] + gap
+    positions = {
+        "cover-light": (pad + (width - 2 * pad - row1_width) // 2, row1_y),
+        "cover-dark": (pad + (width - 2 * pad - row1_width) // 2 + fold[0] + gap, row1_y),
+        "inner-light": (pad, row2_y),
+        "inner-dark": (pad + opened[0] + gap, row2_y),
+    }
+    for index, name in enumerate(CELL_NAMES):
+        cell = by_name[name]
+        image = images[index]
+        require(image.width == cell["width_px"] and image.height == cell["height_px"],
+                f"matrix image mismatch for {name}")
+        x, y = positions[name]
+        fill_rect(matrix, x, y, image.width, header, panel)
+        line1 = f"{name.upper()}  {cell['posture']}"
+        line2 = (f"{image.width}X{image.height}  {cell['width_dp']}DP  "
+                 f"NIGHT={cell['night'].upper()}  PASS")
+        draw_text(matrix, line1, x + 16, y + 16, fit_scale(line1, image.width - 32, 8), ink)
+        draw_text(matrix, line2, x + 16, y + 84, fit_scale(line2, image.width - 32, 6), ink)
+        image_y = y + header
+        fill_rect(matrix, x - 3, image_y - 3, image.width + 6, image.height + 6, border)
+        stride = image.width * 3
+        for row in range(image.height):
+            source = row * stride
+            target = ((image_y + row) * width + x) * 3
+            matrix.rgb[target:target + stride] = image.rgb[source:source + stride]
+    encoded = encode_png(matrix)
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(encoded)
+    return {
+        "file": destination.name,
+        "width": width,
+        "height": height,
+        "sha256": hashlib.sha256(encoded).hexdigest(),
+    }
+
+
+def run_emulator(command, spec_path, tools, args, timeout=360):
+    command_line = [sys.executable, str(EMULATOR), command, str(spec_path)]
+    if command != "validate":
+        command_line.extend(["--sdk", str(tools["sdk"])])
+    if command == "up":
+        if args.allow_software_gpu:
+            command_line.append("--allow-software-gpu")
+        for option in ("cores", "memory", "port"):
+            value = getattr(args, option, None)
+            if value is not None:
+                command_line.extend(["--" + option, str(value)])
+        command_line.append("--json")
+    elif command == "status":
+        command_line.append("--json")
+    result = subprocess.run([str(part) for part in command_line], capture_output=True,
+                            text=True, encoding="utf8", errors="replace", timeout=timeout)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"emulator.py {command} failed: {detail}")
+    if "--json" in command_line:
+        return json.loads(result.stdout)
+    return result.stdout.strip()
+
+
+def adb(tools, serial, *parts, timeout=60, binary=False):
+    command = [str(tools["adb"]), "-s", serial, *[str(part) for part in parts]]
+    result = subprocess.run(command, capture_output=True, timeout=timeout)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).decode("utf8", errors="replace").strip()
+        raise RuntimeError(f"adb {' '.join(str(part) for part in parts[:2])} failed: {detail}")
+    if binary:
+        return result.stdout
+    return result.stdout.decode("utf8", errors="replace").replace("\r\n", "\n").strip()
+
+
+def start_avd(tools, spec_path, args):
+    result = run_emulator("up", spec_path, tools, args, timeout=420)
+    if result.get("reused"):
+        raise GateError("AVD became active during gate startup; refusing to reuse it")
+    if not result.get("serial"):
+        raise GateError("emulator did not report a serial")
+    return result["serial"]
+
+
+def stop_avd(tools, spec_path, args):
+    errors = []
+    try:
+        run_emulator("down", spec_path, tools, args, timeout=60)
+    except Exception as error:
+        errors.append(str(error))
+    deadline = time.monotonic() + 90
+    stopped = False
+    while time.monotonic() < deadline:
+        try:
+            status = run_emulator("status", spec_path, tools, args, timeout=30)
+            if not status.get("serial"):
+                stopped = True
+                break
+        except Exception as error:
+            errors.append(str(error))
+        time.sleep(1)
+    if not stopped:
+        errors.append("emulator did not stop within 90 seconds")
+    if errors:
+        raise RuntimeError("; ".join(dict.fromkeys(errors)))
+
+
+def read_posture(tools, serial):
+    output = adb(tools, serial, "shell", "cmd", "device_state", "print-state")
+    _, name = emu.check_fold_state(output)
+    return name
+
+
+def read_device_state(tools, serial, display):
+    state_output = adb(tools, serial, "shell", "cmd", "device_state", "print-state")
+    identifier, name = emu.check_fold_state(state_output)
+    wm_output = adb(tools, serial, "shell", "wm", "size")
+    emu.check_wm_size(wm_output, display, (identifier, name))
+    sizes = re.findall(r"(?m)^\s*Physical size:\s*(\d+)x(\d+)\s*$", wm_output)
+    require(len(sizes) == 1, "missing physical size")
+    return name, [int(sizes[0][0]), int(sizes[0][1])]
+
+
+def wait_for_posture(tools, serial, display, desired, timeout=45):
+    deadline = time.monotonic() + timeout
+    last_error = "posture switch timed out"
+    while time.monotonic() < deadline:
+        try:
+            name, _ = read_device_state(tools, serial, display)
+            if name == desired:
+                return
+            last_error = f"posture is {name}, expected {desired}"
+        except Exception as error:
+            last_error = str(error)
+        time.sleep(1)
+    raise RuntimeError(f"emulator posture did not settle: {last_error}")
+
+
+def set_night(tools, serial, value):
+    adb(tools, serial, "shell", "cmd", "uimode", "night", value)
+
+
+def force_stop(tools, serial, package):
+    adb(tools, serial, "shell", "am", "force-stop", package)
+
+
+def install_apk(tools, serial, path):
+    output = adb(tools, serial, "install", "-r", str(path), timeout=120)
+    if "Success" not in output:
+        raise RuntimeError(f"adb install failed for {Path(path).name}: {output}")
+
+
+def uninstall_package(tools, serial, package):
+    subprocess.run([str(tools["adb"]), "-s", serial, "uninstall", package],
+                   capture_output=True, timeout=60)
+
+
+def parse_instrumentation_output(output):
+    if "INSTRUMENTATION_FAILED" in output or "INSTRUMENTATION_ABORTED" in output:
+        raise RuntimeError(f"instrumentation did not complete: {output[-1200:]}")
+    marker = "INSTRUMENTATION_RESULT: ui_gate_result="
+    for line in output.splitlines():
+        position = line.find(marker)
+        if position >= 0:
+            payload = line[position + len(marker):].strip()
+            if len(payload) >= 2 and payload[0] == payload[-1] == '"':
+                payload = json.loads(payload)
+            return json.loads(payload)
+    raise RuntimeError(f"instrumentation result missing: {output[-1200:]}")
+
+
+def run_instrumentation(tools, serial, scenario, target_package, test_package, instrumentation):
+    payload = json.dumps(scenario, separators=(",", ":"), ensure_ascii=False)
+    encoded = base64.b64encode(payload.encode("utf8")).decode("ascii")
+    component = f"{test_package}/{instrumentation}"
+    force_stop(tools, serial, target_package)
+    output = adb(tools, serial, "shell", "am", "instrument", "-w", "-r",
+                 "-e", "scenario_b64", encoded, component, timeout=180)
+    return parse_instrumentation_output(output)
+
+
+def validate_cell_result(cell, result, state_name, state_size, spec):
+    errors = []
+    if not result.get("ok"):
+        errors.extend(result.get("errors") or ["instrumentation reported failure"])
+        return errors
+    window = result.get("window") or {}
+    expected = cell
+    if state_name != expected["posture"]:
+        errors.append(f"posture is {state_name}, expected {expected['posture']}")
+    if state_size != [expected["width_px"], expected["height_px"]]:
+        errors.append(f"physical size is {state_size}, expected "
+                      f"{[expected['width_px'], expected['height_px']]}")
+    if window.get("screen_width_dp") != expected["width_dp"]:
+        errors.append(f"screen_width_dp is {window.get('screen_width_dp')}, "
+                      f"expected {expected['width_dp']}")
+    if window.get("night_mode") != expected["night"]:
+        errors.append(f"night_mode is {window.get('night_mode')}, expected {expected['night']}")
+    if window.get("window_width_px") != expected["width_px"]:
+        errors.append(f"window_width_px is {window.get('window_width_px')}, "
+                      f"expected {expected['width_px']}")
+    if window.get("window_height_px") != expected["height_px"]:
+        errors.append(f"window_height_px is {window.get('window_height_px')}, "
+                      f"expected {expected['height_px']}")
+    if window.get("display_width_px") != expected["width_px"]:
+        errors.append(f"display_width_px is {window.get('display_width_px')}, "
+                      f"expected {expected['width_px']}")
+    if window.get("display_height_px") != expected["height_px"]:
+        errors.append(f"display_height_px is {window.get('display_height_px')}, "
+                      f"expected {expected['height_px']}")
+    if window.get("density_dpi") != spec["display"]["density"]:
+        errors.append(f"density_dpi is {window.get('density_dpi')}, "
+                      f"expected {spec['display']['density']}")
+    return errors
+
+
+def capture_screenshot(tools, serial, destination):
+    remote = "/data/local/tmp/sill-ui-gate.png"
+    adb(tools, serial, "shell", "screencap", "-p", remote, timeout=60)
+    adb(tools, serial, "pull", remote, str(destination), timeout=60)
+    subprocess.run([str(tools["adb"]), "-s", serial, "shell", "rm", "-f", remote],
+                   capture_output=True, timeout=30)
+    return Path(destination).read_bytes()
+
+
+def run_gate_inner(args, scenario, report, out_dir):
+    with tempfile.TemporaryDirectory(prefix="sill-ui-gate-") as folder:
+        work = Path(folder)
+        started = False
+        primary_error = None
+        cleanup_error = None
+        try:
+            tools = discover_tools(args)
+            raw_spec = load_spec(args.spec)
+            spec = derived_spec(raw_spec)
+            cells = cell_specs(spec)
+            report["spec"] = {
+                "name": spec["name"],
+                "display": spec["display"],
+                "system_image": spec["system_image"],
+            }
+            temp_spec = work / "emulator.json"
+            temp_spec.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf8", newline="\n")
+
+            app_copy = work / "app-unsigned.apk"
+            shutil.copyfile(args.apk, app_copy)
+            report["app_apk_sha256"] = sha256_file(args.apk)
+            status = run_emulator("status", temp_spec, tools, args, timeout=60)
+            if status.get("serial"):
+                raise GateError(f"AVD {status.get('avd')} is already running on "
+                                f"{status['serial']}; stop it before running the gate")
+
+            passphrase = secrets.token_hex(16)
+            alias = "ui-gate"
+            key = work / "qa-signing-key"
+            create_debug_keystore(tools, key, passphrase, alias)
+            app_signed = work / "app-signed.apk"
+            sign_apk(tools, app_copy, app_signed, key, alias, passphrase)
+            require(sha256_file(args.apk) == report["app_apk_sha256"],
+                    "original unsigned APK changed during signing")
+
+            if args.test_apk is not None:
+                test_unsigned = work / "test-unsigned.apk"
+                shutil.copyfile(args.test_apk, test_unsigned)
+                report["test_apk_source"] = "apk"
+            else:
+                test_unsigned = build_test_apk(tools, scenario, args.test_source,
+                                               work / "test-unsigned.apk")
+                report["test_apk_source"] = "source"
+            report["test_apk_sha256"] = sha256_file(test_unsigned)
+            test_signed = work / "test-signed.apk"
+            sign_apk(tools, test_unsigned, test_signed, key, alias, passphrase)
+
+            serial = start_avd(tools, temp_spec, args)
+            started = True
+            uninstall_package(tools, serial, scenario["target_package"])
+            uninstall_package(tools, serial, scenario["test_package"])
+            install_apk(tools, serial, app_signed)
+            install_apk(tools, serial, test_signed)
+
+            images = []
+            for cell in cells:
+                desired_posture = cell["posture"]
+                current = read_posture(tools, serial)
+                if current != desired_posture:
+                    action = "unfold" if desired_posture == "OPENED" else "fold"
+                    adb(tools, serial, "emu", action)
+                    wait_for_posture(tools, serial, spec["display"], desired_posture)
+                run_emulator("up", temp_spec, tools, args, timeout=240)
+                state_name, state_size = read_device_state(tools, serial, spec["display"])
+                set_night(tools, serial, cell["night"])
+                result = run_instrumentation(
+                    tools, serial, scenario, scenario["target_package"],
+                    scenario["test_package"], scenario["instrumentation"])
+                cell_report = {
+                    "name": cell["name"],
+                    "expected": {
+                        "posture": cell["posture"],
+                        "width_px": cell["width_px"],
+                        "height_px": cell["height_px"],
+                        "width_dp": cell["width_dp"],
+                        "night": cell["night"],
+                    },
+                    "actual": {
+                        "posture": state_name,
+                        "physical_size_px": state_size,
+                        "screen_width_dp": (result.get("window") or {}).get("screen_width_dp"),
+                        "screen_height_dp": (result.get("window") or {}).get("screen_height_dp"),
+                        "window_width_px": (result.get("window") or {}).get("window_width_px"),
+                        "window_height_px": (result.get("window") or {}).get("window_height_px"),
+                        "display_width_px": (result.get("window") or {}).get("display_width_px"),
+                        "display_height_px": (result.get("window") or {}).get("display_height_px"),
+                        "density_dpi": (result.get("window") or {}).get("density_dpi"),
+                        "night_mode": (result.get("window") or {}).get("night_mode"),
+                    },
+                    "instrumentation": result,
+                    "screenshot": None,
+                    "ok": False,
+                }
+                report["cells"].append(cell_report)
+                errors = validate_cell_result(cell, result, state_name, state_size, spec)
+                if result.get("target_package") != scenario["target_package"]:
+                    errors.append(f"instrumentation reported package "
+                                  f"{result.get('target_package')}")
+                if result.get("scenario") != scenario["name"]:
+                    errors.append(f"instrumentation reported scenario {result.get('scenario')}")
+                if errors:
+                    raise GateError([f"{cell['name']}: {message}" for message in errors])
+                screenshot_path = out_dir / f"{cell['name']}.png"
+                raw = capture_screenshot(tools, serial, screenshot_path)
+                image, stats = validate_screenshot(
+                    raw, cell["width_px"], cell["height_px"], cell["name"])
+                cell_report["screenshot"] = {
+                    "file": screenshot_path.name,
+                    "width": image.width,
+                    "height": image.height,
+                    "bytes": len(raw),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    **stats,
+                }
+                cell_report["ok"] = True
+                images.append(image)
+                print(f"{cell['name']}: PASS ({image.width}x{image.height}, "
+                      f"night={cell['night']})")
+            matrix = compose_matrix(cells, images, out_dir / "app-ui-matrix.png")
+            report["matrix"] = matrix
+            report["ok"] = True
+        except Exception as error:
+            primary_error = error
+        finally:
+            if started:
+                try:
+                    tools_for_cleanup = locals().get("tools")
+                    spec_for_cleanup = locals().get("temp_spec")
+                    if tools_for_cleanup is not None and spec_for_cleanup is not None:
+                        stop_avd(tools_for_cleanup, spec_for_cleanup, args)
+                except Exception as error:
+                    cleanup_error = error
+        if cleanup_error is not None:
+            if primary_error is None:
+                primary_error = cleanup_error
+            elif isinstance(primary_error, GateError):
+                primary_error = GateError(primary_error.errors + [f"cleanup failed: {cleanup_error}"])
+            else:
+                primary_error = GateError([str(primary_error), f"cleanup failed: {cleanup_error}"])
+        if primary_error is not None:
+            raise primary_error
+
+
+def write_report(out_dir, report):
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / "report.json"
+    target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8", newline="\n")
+
+
+def run_gate(args):
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    matrix_path = out_dir / "app-ui-matrix.png"
+    if matrix_path.exists():
+        matrix_path.unlink()
+    report = {
+        "schema_version": 1,
+        "ok": False,
+        "scenario": None,
+        "target_package": None,
+        "test_package": None,
+        "instrumentation": None,
+        "errors": [],
+        "cells": [],
+    }
+    exit_code = 0
+    try:
+        scenario = load_scenario(args.scenario)
+        report["scenario"] = scenario["name"]
+        report["target_package"] = scenario["target_package"]
+        report["test_package"] = scenario["test_package"]
+        report["instrumentation"] = scenario["instrumentation"]
+        run_gate_inner(args, scenario, report, out_dir)
+        report["ok"] = True
+    except Exception as error:
+        report["ok"] = False
+        exit_code = 1
+        if matrix_path.exists():
+            matrix_path.unlink()
+        if isinstance(error, GateError):
+            messages = error.errors
+        else:
+            messages = [str(error)]
+        report["errors"].extend(messages)
+        for message in report["errors"]:
+            print(f"UI gate failed: {message}", file=sys.stderr)
+    finally:
+        write_report(out_dir, report)
+    if exit_code == 0:
+        print(f"UI gate passed: 4 cells; matrix -> {matrix_path}")
+    return exit_code
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk", required=True, type=Path, help="unsigned target APK")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--test-source", type=Path,
+                       help="extra instrumentation Java source file or directory")
+    group.add_argument("--test-apk", type=Path, help="prebuilt unsigned instrumentation APK")
+    parser.add_argument("--scenario", required=True, type=Path)
+    parser.add_argument("--out-dir", required=True, type=Path)
+    parser.add_argument("--spec", type=Path, default=ROOT / "qa/emulator.json")
+    parser.add_argument("--sdk", default=None)
+    parser.add_argument("--cores", type=int)
+    parser.add_argument("--memory", type=int)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--allow-software-gpu", action="store_true")
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    return run_gate(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

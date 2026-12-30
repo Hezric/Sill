@@ -17,6 +17,7 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 import check_cache as cache
 import product_policy as policy
+import ui_lint
 
 
 def load_module(name: str, path: Path):
@@ -53,10 +54,36 @@ def run_emulator_suite() -> str:
     return cache.cached_run("run-emulator", key, execute)
 
 
+def run_ui_gate_suite() -> str:
+    suite_path = ROOT / "tests/ui_gate/check.py"
+    key = cache.fingerprint(
+        "run-ui-gate",
+        files=(suite_path, ROOT / "tools/ui_gate.py", ROOT / "tools/ui_lint.py",
+               ROOT / "tools/UiGateSigner.java", ROOT / "qa/emulator.json"),
+        dirs=(ROOT / "tests/ui_gate/fixture", ROOT / "instrumentation"),
+    )
+
+    def execute() -> str:
+        mod = load_module("sill_ui_gate_check", suite_path)
+        buf = io.StringIO()
+        suite = unittest.defaultTestLoader.loadTestsFromModule(mod)
+        result = unittest.TextTestRunner(stream=buf, verbosity=1).run(suite)
+        out = buf.getvalue()
+        if not result.wasSuccessful():
+            sys.stdout.write(out)
+            raise SystemExit(1)
+        return out
+
+    return cache.cached_run("run-ui-gate", key, execute)
+
+
 def main():
     tracked, all_files = policy.git_inventory(ROOT)
     policy.sources(ROOT, files=all_files)
     policy.documents(ROOT, False, False, tracked=tracked)
+    findings = ui_lint.lint_paths([ROOT / "res"])
+    if findings:
+        raise SystemExit("UI lint failed:\n" + "\n".join(findings))
 
     secret = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[\w]{30,}|github_pat_[\w]{30,}|(?i:password|access_token|api_key)\s*[:=]\s*['\"][^'\"]{8,}")
     for name in tracked:
@@ -85,11 +112,12 @@ def main():
 
     # The emulator fixtures patch process-wide subprocess and sys attributes.
     emulator_out = run_emulator_suite()
+    ui_gate_out = run_ui_gate_suite()
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_settings = pool.submit(settings_mod.run_suite)
         f_transport = pool.submit(transport_mod.run_suite)
         f_ui = pool.submit(ui_mod.run_suite)
-        outputs = [emulator_out, f_settings.result(), f_transport.result(), f_ui.result()]
+        outputs = [emulator_out, ui_gate_out, f_settings.result(), f_transport.result(), f_ui.result()]
     for out in outputs:
         sys.stdout.write(out)
     print("Sill checks passed")

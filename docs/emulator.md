@@ -79,3 +79,72 @@ when offline), `gpu_renderer` and `shizuku_running`. Up adds `reused`.
 Down requests shutdown of a unique matching instance and preserves its data.
 Errors go to stderr with nonzero exit. Run the [offline suite](../tests/emulator/check.py)
 with `python -B tests/emulator/check.py`.
+
+## Four-form UI geometry gate
+
+The [UI gate runner](../tools/ui_gate.py) reuses the same `qa/emulator.json`
+`pixel_fold` profile and `tools/emulator.py`, without network provisioning or
+interactive folding. It accepts an unsigned app APK, either instrumentation
+test source (`--test-source`) or a prebuilt unsigned test APK (`--test-apk`),
+and a scenario JSON declaration. The run refuses to reuse an already running
+AVD. It creates a temporary debug certificate, signs temp copies of both the
+app APK and the independent instrumentation APK with that same certificate,
+installs them, and removes its temporary directory afterward. The original
+unsigned app APK is untouched; no probe code or extra permission enters the
+delivered app.
+
+```sh
+python tools/ui_gate.py \
+  --spec qa/emulator.json \
+  --apk build/app-unsigned.apk \
+  --test-source path/to/instrumentation \
+  --scenario scenario.json \
+  --out-dir "$QA_OUT"
+```
+
+Use `--test-apk build/test-unsigned.apk` instead of `--test-source` when the
+test APK is already built. `--sdk`, `--cores`, `--memory`, and `--port` pass
+through to the emulator tool. Software-only CI adds `--allow-software-gpu`;
+local runs use hardware GPU acceleration by default. The scenario's
+`target_package`, `test_package`, `instrumentation`, `activity`, `anchors`,
+and `non_overlapping` fields are validated strictly. Text anchors require
+`max_lines`; `text` is an optional exact expected label, and `allow_ellipsis`
+relaxes only the ellipsis check. View anchors accept only `id` and `kind`.
+The [synthetic fixture](../tests/ui_gate/fixture/scenario.json) is a complete
+example.
+
+The gate always runs the four mandatory cells in order: `cover-light`,
+`cover-dark`, `inner-light`, and `inner-dark` (`CLOSED` 1080×2520, `OPENED`
+2040×2520, night no/yes for the example profile). After each fold or unfold
+switch it reruns the emulator runtime gates for one active physical display,
+posture mapping, and no `Override size`. Each cell runs the instrumentation
+assertions on the main thread, verifies the actual window width in dp and
+pixels plus the actual night mode match the cell, captures a full-screen PNG,
+and checks that it decodes, matches the current form factor, and is not blank.
+Any missing cell, wrong posture, wrong theme, blank image, or geometry failure
+exits nonzero. Success writes per-cell PNGs, `app-ui-matrix.png` with labelled
+cells, and `report.json` to `--out-dir`; keep those artifacts outside Git.
+The runner shuts down only the AVD it started, waits for it to stop, and
+removes temporary state on both success and failure.
+
+The reusable platform-only base lives in
+[`instrumentation/com/hezric/sill/UiGeometry.java`](../instrumentation/com/hezric/sill/UiGeometry.java)
+and
+[`UiGateInstrumentation.java`](../instrumentation/com/hezric/sill/UiGateInstrumentation.java).
+It requires no Gradle or AndroidX dependency. Every required anchor must
+exist uniquely, be attached and shown, have a positive alpha chain, positive
+width, height, and padded content area, and have a visible rectangle equal to
+its full bounds inside the window safe area. TextView anchors also require a
+layout, no line count beyond `max_lines` or the view's own limit, no ellipsis
+unless allowed, no clipped line bounds, and no truncated final line. Declared
+non-overlapping pairs must not intersect; ancestor containment is allowed and
+expected overlays are simply not declared as non-overlapping pairs. The
+instrumentation reports the actual `screen_width_dp`, night mode, display and
+window sizes, density, and every anchor's geometry for the runner and report.
+
+Run the [static layout lint](../tools/ui_lint.py) on shared or app layouts to
+flag horizontal `LinearLayout` nodes that mix a `match_parent` child with a
+positive-`weight` sibling. The offline
+[helper suite](../tests/ui_gate/check.py) covers lint rules, scenario
+validation, PNG decoding, and matrix composition; `check.py` runs it and the
+lint automatically.

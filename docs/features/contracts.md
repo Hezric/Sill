@@ -111,6 +111,28 @@ reports one step, with each action disabled at its limit. Call setValue()
 to restore state silently. [SettingsViewsTest](../../tests/ui/SettingsViewsTest.java)
 checks the rows, callbacks, bounds and dialog actions.
 
+### UI geometry gate
+
+[UiGeometry](../../instrumentation/com/hezric/sill/UiGeometry.java) provides
+platform-only instrumentation assertions with no Gradle or AndroidX dependency.
+[UiGateInstrumentation](../../instrumentation/com/hezric/sill/UiGateInstrumentation.java)
+runs them from a scenario and reports actual window configuration and anchor
+geometry. Consumers compile their instrumentation test source with `aapt2`,
+`javac`, and `d8` plus the shared instrumentation sources into an independent
+test APK. [ui_gate.py](../../tools/ui_gate.py) signs temp copies of the app
+and test APKs with one temporary debug certificate, runs the four mandatory
+cells `cover-light`, `cover-dark`, `inner-light`, and `inner-dark`, rechecks
+the emulator runtime display gates after every fold or unfold switch, and
+verifies the actual window width, night mode, full-screen PNG capture, and
+geometry assertions. It writes `app-ui-matrix.png` and `report.json` only to
+the requested output directory outside Git. The delivered app APK receives
+no probe code or extra permission, and its original bytes stay unchanged.
+Software-only CI uses `--allow-software-gpu` with the same
+`qa/emulator.json` profile. [ui_lint.py](../../tools/ui_lint.py) rejects
+horizontal `LinearLayout` layouts that mix a `match_parent` child with a
+positive-`weight` sibling. See [the emulator guide](../emulator.md) for the
+command, scenario fields, and verification behavior.
+
 ## L3 · Settings
 
 JsonCodec implements [Codec](../../api/com/hezric/sill/Codec.java).
