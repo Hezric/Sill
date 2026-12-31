@@ -32,7 +32,7 @@ class EmulatorTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.spec = json.loads(SPEC.read_text())
+        self.spec = json.loads(SPEC.read_text()) | {"name": "DemoQA"}
 
     def test_contract(self):
         with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC), "--design-md", str(DESIGN)]):
@@ -54,10 +54,12 @@ class EmulatorTest(unittest.TestCase):
             em.validate(self.spec | {"name": name}, expected_name=name)
             with self.assertRaisesRegex(ValueError, "unexpected AVD name"):
                 em.validate(self.spec | {"name": name}, expected_name="Demo")
-        with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC),
-                                         "--expected-name", "Sill"]):
+        spec = self.root / "emulator.json"
+        spec.write_text(json.dumps(self.spec), encoding="utf8")
+        with patch.object(sys, "argv", ["emulator.py", "validate", str(spec),
+                                         "--expected-name", "DemoQA"]):
             em.main()
-        with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC),
+        with patch.object(sys, "argv", ["emulator.py", "validate", str(spec),
                                          "--expected-name", "Demo"]), self.assertRaises(SystemExit):
             em.main()
 
@@ -107,7 +109,7 @@ class EmulatorTest(unittest.TestCase):
     def test_status_windows_line_endings(self):
         serial = "emulator-5580"
         outputs = ["List of devices attached\n" + serial + "\tdevice",
-                   "Sill\nOK", "GLES: Google, Test GPU, OpenGL ES 3.2", "123 456"]
+                   "DemoQA\nOK", "GLES: Google, Test GPU, OpenGL ES 3.2", "123 456"]
         script = "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
         for ending in (b"\n", b"\r\n", b"\r\r\n"):
             with self.subTest(ending=ending):
@@ -122,7 +124,7 @@ class EmulatorTest(unittest.TestCase):
                         return em.run("adb", *parts)
 
                 result = em.operate(self.spec, Mock(command="status"), self.root, adb)
-                self.assertEqual(result, {"avd": "Sill", "serial": serial,
+                self.assertEqual(result, {"avd": "DemoQA", "serial": serial,
                                           "gpu_renderer": "Test GPU", "shizuku_running": True})
                 path = "/data/app/~~abc==/moe.shizuku.privileged.api-123=="
                 data = ("package:" + path + "/base.apk").encode() + ending + ending
@@ -159,16 +161,16 @@ class EmulatorTest(unittest.TestCase):
         for state in ("offline", "unauthorized"):
             adb = Mock(return_value=f"List of devices attached\nemulator-5580\t{state}\n")
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, state):
-                em.find(adb, "Sill")
+                em.find(adb, "DemoQA")
             with self.subTest(down=state), self.assertRaisesRegex(ValueError, state):
-                em.down(adb, "Sill")
+                em.down(adb, "DemoQA")
             self.assertFalse(any("kill" in str(call) for call in adb.call_args_list))
             with self.subTest(status=state), self.assertRaisesRegex(ValueError, state):
                 em.operate(self.spec, Mock(command="status"), self.root, adb)
 
     def test_boot_failure(self):
-        adb = Mock(side_effect=["", "emulator-5580 device", "Sill\nOK",
-                                RuntimeError("disconnected"), "Sill\nOK", "OK"])
+        adb = Mock(side_effect=["", "emulator-5580 device", "DemoQA\nOK",
+                                RuntimeError("disconnected"), "DemoQA\nOK", "OK"])
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False)
         with patch.object(em, "configure"), patch.object(em, "tool"), patch.object(em, "avd_dir"), \
@@ -181,8 +183,8 @@ class EmulatorTest(unittest.TestCase):
             launch.return_value.wait.assert_called()
 
     def test_interrupted_start_kills_stuck_process(self):
-        adb = Mock(side_effect=["", "emulator-5580 device", "Sill\nOK",
-                                RuntimeError("disconnected"), "Sill\nOK", "OK"])
+        adb = Mock(side_effect=["", "emulator-5580 device", "DemoQA\nOK",
+                                RuntimeError("disconnected"), "DemoQA\nOK", "OK"])
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False)
         process = Mock(pid=4321)
@@ -202,7 +204,7 @@ class EmulatorTest(unittest.TestCase):
         for port, error in ((5582, "port"), (5580, "image"), (5580, "display")):
             image = "system-images/android-35/google_apis/x86_64" if error == "display" else "wrong"
             (self.root / "config.ini").write_text("image.sysdir.1=" + image + "\nhw.device.name=pixel_fold")
-            adb = Mock(side_effect=[f"emulator-{port} device", "Sill\nOK"])
+            adb = Mock(side_effect=[f"emulator-{port} device", "DemoQA\nOK"])
             with patch.object(em, "avd_dir", return_value=self.root), self.assertRaisesRegex(ValueError, error):
                 em.operate(self.spec, args, self.root, adb)
             self.assertEqual(adb.call_count, 2)
@@ -306,7 +308,7 @@ class EmulatorTest(unittest.TestCase):
     def test_up_runtime_gates(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=True, apk=None)
-        directory = self.root / "Sill.avd"
+        directory = self.root / "DemoQA.avd"
         directory.mkdir()
         geometry = em.geometry(self.spec)
         (directory / "config.ini").write_text(
@@ -316,7 +318,7 @@ class EmulatorTest(unittest.TestCase):
         spec = self.spec | {"provisions": [], "settings": {}}
         for state, size in ((("0", "CLOSED"), "1080x2520"), (("2", "OPENED"), "2040x2520")):
             adb = Mock(side_effect=[
-                serial + " device", "Sill\nOK", "1", "Sill\nOK",
+                serial + " device", "DemoQA\nOK", "1", "DemoQA\nOK",
                 "GLES: Google, Test GPU, OpenGL ES 3.2",
                 panel("1", size.replace("x", " x "), "ON"),
                 STATES, state[0], "Physical size: " + size, ""])
@@ -325,7 +327,7 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual(result["serial"], serial)
             self.assertTrue(result["reused"])
         adb = Mock(side_effect=[
-            serial + " device", "Sill\nOK", "1", "Sill\nOK",
+            serial + " device", "DemoQA\nOK", "1", "DemoQA\nOK",
             "GLES: Google, Test GPU, OpenGL ES 3.2",
             panel("1", "2040 x 2520", "ON") + panel("2", "1080 x 2520", "ON")])
         with patch.object(em, "avd_dir", return_value=directory), \
@@ -336,7 +338,7 @@ class EmulatorTest(unittest.TestCase):
     def test_launch_and_reuse(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False, apk=None)
-        directory = self.root / "Sill.avd"
+        directory = self.root / "DemoQA.avd"
         directory.mkdir()
         (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
         image = self.root.joinpath(*self.spec["system_image"].split(";"))
@@ -351,8 +353,8 @@ class EmulatorTest(unittest.TestCase):
                 patch.object(em.subprocess, "Popen") as launch:
             launch.return_value.poll.return_value = None
             for reuse in (False, True):
-                adb = Mock(side_effect=([] if reuse else [""]) + [serial + " device", "Sill\nOK",
-                           "1", "Sill\nOK", "GLES: Google, SwiftShader, ES", "Sill\nOK", "OK"])
+                adb = Mock(side_effect=([] if reuse else [""]) + [serial + " device", "DemoQA\nOK",
+                           "1", "DemoQA\nOK", "GLES: Google, SwiftShader, ES", "DemoQA\nOK", "OK"])
                 with self.assertRaisesRegex(ValueError, "software GPU"):
                     em.operate(spec, args, self.root, adb)
                 self.assertEqual("kill" in str(adb.call_args_list), not reuse)

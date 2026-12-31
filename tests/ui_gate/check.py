@@ -458,9 +458,9 @@ class RunLifecycleTest(unittest.TestCase):
                 env_events.append((f"emulator:{command}", env, expected_name,
                                    Path(env["ANDROID_AVD_HOME"]).is_dir()))
             if command == "status":
-                return {"avd": "Sill", "serial": None}
+                return {"avd": expected_name, "serial": None}
             if command == "up":
-                return {"avd": "Sill", "serial": "emulator-5580", "reused": False,
+                return {"avd": expected_name, "serial": "emulator-5580", "reused": False,
                         "pid": 4321, "port": 5580}
             if command == "down":
                 return ""
@@ -639,7 +639,7 @@ class RunLifecycleTest(unittest.TestCase):
             if command == "down":
                 return ""
             if command == "status":
-                return {"avd": "Sill", "serial": None}
+                return {"avd": expected_name, "serial": None}
             raise AssertionError(command)
 
         clock = [0.0]
