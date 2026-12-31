@@ -129,15 +129,14 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual([cell["width_dp"] for cell in cells], [360, 360, 680, 680])
         self.assertEqual([cell["width_px"] for cell in cells], [1080, 1080, 2040, 2040])
         self.assertEqual([cell["height_px"] for cell in cells], [2520] * 4)
-        with self.assertRaisesRegex(ValueError, "project name"):
-            gate.derived_spec(raw | {"name": "SillQA"})
+        self.assertEqual(gate.derived_spec(raw | {"name": "DemoQA"})["name"], "DemoQA")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "Demo"
             spec = root / "qa/emulator.json"
             spec.parent.mkdir(parents=True)
             spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
             self.assertEqual(gate.load_spec(spec, "Demo")["name"], "Demo")
-            with self.assertRaisesRegex(ValueError, "project name"):
+            with self.assertRaisesRegex(ValueError, "unexpected AVD name"):
                 gate.load_spec(spec, "DemoQA")
 
 
@@ -551,7 +550,7 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertIn("emulator:status", [event[0] for event in env_events])
             self.assertIn("stop", [event[0] for event in env_events])
             self.assertTrue(all(exists for _, _, _, exists in env_events))
-            self.assertTrue(all(expected_name == ROOT.name
+            self.assertTrue(all(expected_name == report["spec"]["name"]
                                 for _, _, expected_name, _ in env_events))
             homes = {event[1]["ANDROID_AVD_HOME"] for event in env_events}
             self.assertEqual(len(homes), 1)
@@ -769,7 +768,7 @@ class RunLifecycleTest(unittest.TestCase):
 
 
 class GateHostTest(unittest.TestCase):
-    def test_renamed_checkout_uses_canonical_project_name(self):
+    def test_standalone_checkout_uses_declared_avd(self):
         import argparse
         from contextlib import redirect_stderr, redirect_stdout
         from io import StringIO
@@ -778,7 +777,6 @@ class GateHostTest(unittest.TestCase):
             root = Path(folder) / "feature-one"
             spec = root / "qa/emulator.json"
             spec.parent.mkdir(parents=True)
-            (root / "qa/project-name").write_text("Demo\n", encoding="utf8")
             app = Path(folder) / "app.apk"
             test = Path(folder) / "test.apk"
             app.write_bytes(b"app")
@@ -802,10 +800,9 @@ class GateHostTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(report["errors"], ["stop-after-spec"])
             self.assertEqual(report["spec"]["name"], "Demo")
-            code, report = run("feature-one")
-            self.assertEqual(code, 1)
-            self.assertTrue(any("project name" in error for error in report["errors"]),
-                            report["errors"])
+            code, report = run("Demo-Fold7")
+            self.assertEqual(report["errors"], ["stop-after-spec"])
+            self.assertEqual(report["spec"]["name"], "Demo-Fold7")
 
     def test_instrumentation_output(self):
         payload = {"ok": True, "window": {"screen_width_dp": 360}}

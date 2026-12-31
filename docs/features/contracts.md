@@ -130,14 +130,9 @@ the requested output directory outside Git. The delivered app APK receives
 no probe code or extra permission, and its original bytes stay unchanged.
 
 Software-only CI uses `--allow-software-gpu` with the same
-`qa/emulator.json` profile. The declarative AVD `name` must exactly match the
-canonical project name; suffix variants such as `QA`, `UI`, `_UI`, or
-`-Fold*` fail closed in the emulator validator and in
-`product_policy.py --sources`. Project name resolution is shared by
-`product_policy.py`, `check.py`, `emulator.py`, and `ui_gate.py`: explicit
-`--expected-name` wins, then the tracked `qa/project-name` declaration, then
-the Git `origin` URL repository name; conflicting sources fail closed and
-the checkout directory or branch name is never used.
+`qa/emulator.json` profile. An AVD identifier is independent of the
+checkout. The runner pins the validated identifier for the entire run,
+including cleanup. An explicit `--expected-name` must match the spec.
 
 The runner gives `emulator.py`, `avdmanager`, and the emulator an isolated
 temporary `ANDROID_AVD_HOME` (with matching user and emulator homes), never

@@ -1,7 +1,6 @@
 """No SDK, device or network access."""
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,40 +48,12 @@ class EmulatorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             em.validate(self.spec, other)
 
-    def test_canonical_project_name_sources(self):
-        root = self.root / "feature-one"
-        (root / "qa").mkdir(parents=True)
-        declaration = root / "qa/project-name"
-        declaration.write_text("Demo\n", encoding="utf8")
-        self.assertEqual(em.canonical_project_name(root), "Demo")
-        em.validate(self.spec | {"name": "Demo"}, expected_name="Demo")
-        with self.assertRaisesRegex(ValueError, "project name"):
-            em.validate(self.spec | {"name": "feature-one"}, expected_name="Demo")
-        self.assertEqual(em.canonical_project_name(root, "Override"), "Override")
-        declaration.unlink()
-        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-        subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
-                        "git@example.test:acme/Demo.git"], check=True)
-        self.assertEqual(em.canonical_project_name(root), "Demo")
-        declaration.write_text("Other\n", encoding="utf8")
-        with self.assertRaisesRegex(ValueError, "disagree"):
-            em.canonical_project_name(root)
-        declaration.unlink()
-        shutil.rmtree(root / ".git")
-        with self.assertRaisesRegex(ValueError, "canonical project name"):
-            em.canonical_project_name(root)
-
-    def test_name_matches_project(self):
-        self.assertEqual(self.spec["name"], "Sill")
-        for bad in ("SillQA", "SillUI", "Sill_UI", "Sill-Fold7", "sill"):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "project name"):
-                em.validate(self.spec | {"name": bad})
-        for bad in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
-            with self.subTest(expected=bad), self.assertRaisesRegex(ValueError, "project name"):
-                em.validate(self.spec | {"name": bad}, expected_name=bad)
-        em.validate(self.spec | {"name": "Demo"}, expected_name="Demo")
-        with self.assertRaisesRegex(ValueError, "project name"):
-            em.validate(self.spec | {"name": "DemoQA"}, expected_name="Demo")
+    def test_explicit_identity(self):
+        for name in ("DemoQA", "DemoUI", "Demo-Fold7", "feature-one"):
+            em.validate(self.spec | {"name": name})
+            em.validate(self.spec | {"name": name}, expected_name=name)
+            with self.assertRaisesRegex(ValueError, "unexpected AVD name"):
+                em.validate(self.spec | {"name": name}, expected_name="Demo")
         with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC),
                                          "--expected-name", "Sill"]):
             em.main()
@@ -242,7 +213,7 @@ class EmulatorTest(unittest.TestCase):
                                "hw.sensor.hinge.resizable.config": "1"})
         for values in ({}, {"hw.device.name": "other"}, {"hw.sensor.hinge": "yes"},
                        {"hw.device.name": "pixel_fold", "hw.sensor.hinge.resizable.config": "2"}):
-            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "recreate"):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "preserve old data"):
                 em.check_fold_profile(values)
         (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
         image = self.root.joinpath(*self.spec["system_image"].split(";"))
@@ -253,7 +224,7 @@ class EmulatorTest(unittest.TestCase):
                     "hw.sensor.hinge.resizable.ranges=custom", "hw.sensor.hinge=yes"):
             original = "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n" + old
             config.write_text(original)
-            with self.assertRaisesRegex(ValueError, "recreate"):
+            with self.assertRaisesRegex(ValueError, "preserve old data"):
                 em.configure(self.root, self.spec, self.root, 4, 4096, "host")
             self.assertEqual(config.read_text(), original)
 
@@ -267,7 +238,7 @@ class EmulatorTest(unittest.TestCase):
                 "DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=2, name='OPENED'},"
                 "DeviceState{identifier=3, name='OPENED'}",
                 "DeviceState{identifier=0, name='CLOSED'}"):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "recreate"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "preserve old data"):
                 em.check_fold_states(bad)
 
     def test_device_posture(self):
@@ -311,6 +282,27 @@ class EmulatorTest(unittest.TestCase):
             with self.subTest(output=output, state=state), self.assertRaises(ValueError):
                 em.check_wm_size(output, d, state)
 
+    def test_presentation(self):
+        size = (1080, 2520)
+        windows = ("Display: mDisplayId=0 (organized)\n  init=1080x2520 cur=1080x2520\n"
+                   "  mCurrentFocus=Window{abc u0 org.demo/.Main}\n"
+                   "  mFocusedApp=ActivityRecord{def u0 org.demo/.Main t8}")
+        em.check_foreground(windows, "org.demo", size)
+        for bad in (windows.replace("Id=0", "Id=2"), windows + "\nDisplay: mDisplayId=2",
+                    windows.replace("cur=1080", "cur=2040"), windows.replace("org.demo", "org.demo.qa", 1),
+                    windows.replace("def u0 org.demo", "def u0 org.other")):
+            with self.assertRaises(ValueError):
+                em.check_foreground(bad, "org.demo", size)
+        with self.assertRaises(ValueError):
+            em.check_panel(panel("0", "2040 x 2520", "ON"), size)
+        dump = ("mBaseState=Optional[DeviceState{identifier=0, name='CLOSED'}]\n"
+                "mCommittedState=Optional[DeviceState{identifier=0, name='CLOSED'}]\n"
+                "mPendingState=Optional.empty\nmOverrideState=Optional.empty")
+        em.check_posture(dump, ("0", "CLOSED"))
+        for bad in (dump.replace("identifier=0", "identifier=2", 1), dump.replace(".empty", "[x]")):
+            with self.assertRaises(ValueError):
+                em.check_posture(bad, ("0", "CLOSED"))
+
     def test_up_runtime_gates(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=True, apk=None)
@@ -326,7 +318,7 @@ class EmulatorTest(unittest.TestCase):
             adb = Mock(side_effect=[
                 serial + " device", "Sill\nOK", "1", "Sill\nOK",
                 "GLES: Google, Test GPU, OpenGL ES 3.2",
-                panel("1", "2040 x 2520", "OFF") + panel("2", "1080 x 2520", "ON"),
+                panel("1", size.replace("x", " x "), "ON"),
                 STATES, state[0], "Physical size: " + size, ""])
             with patch.object(em, "avd_dir", return_value=directory):
                 result = em.operate(spec, args, self.root, adb)

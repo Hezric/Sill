@@ -159,43 +159,21 @@ class SharedAndroidPolicy(TestCase):
                 target.write_text(text, encoding="utf8", newline="\n")
             subprocess.run(["git", "-C", str(root), "add", *files.keys()], check=True)
 
-    def test_emulator_name_uses_canonical_project_identity(self):
+    def test_standalone_emulator_spec(self):
         raw = json.loads((Path(__file__).resolve().parents[1] / "qa/emulator.json")
                          .read_text(encoding="utf8"))
         with TemporaryDirectory() as folder:
             root = Path(folder) / "feature-one"
             spec = root / "qa/emulator.json"
             spec.parent.mkdir(parents=True)
-            declaration = root / "qa/project-name"
-            declaration.write_text("Demo\n", encoding="utf8")
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            policy.sources(root, files=["qa/emulator.json"])
-            spec.write_text(json.dumps(raw | {"name": "feature-one"}), encoding="utf8")
+            for name in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
+                spec.write_text(json.dumps(raw | {"name": name}), encoding="utf8")
+                policy.sources(root)
+                with self.assertRaisesRegex(SystemExit, "emulator-name"):
+                    policy.sources(root, expected_name="Demo")
+            spec.write_text(json.dumps(raw | {"name": "../Demo"}), encoding="utf8")
             with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            for bad in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
-                with self.subTest(bad=bad):
-                    spec.write_text(json.dumps(raw | {"name": bad}), encoding="utf8")
-                    with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                        policy.sources(root, files=["qa/emulator.json"])
-            declaration.unlink()
-            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-            subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
-                            "https://example.test/Demo.git"], check=True)
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            policy.sources(root, files=["qa/emulator.json"])
-            spec.write_text(json.dumps(raw | {"name": "feature-one"}), encoding="utf8")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            declaration.write_text("Other\n", encoding="utf8")
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            declaration.unlink()
-            shutil.rmtree(root / ".git")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            policy.sources(root, files=["qa/emulator.json"], expected_name="Demo")
+                policy.sources(root)
 
     def test_readme_hides_maintainer_signing_details(self):
         for text in (

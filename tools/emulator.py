@@ -19,8 +19,6 @@ import urllib.request
 PACKAGE = "moe.shizuku.privileged.api"
 SCALES = {"window_animation_scale", "transition_animation_scale", "animator_duration_scale"}
 NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-SUFFIX_PATTERN = re.compile(r"(?i)(?:qa|ui|fold[\w-]*)$")
-PROJECT_NAME_FILE = "qa/project-name"
 POPEN = subprocess.Popen
 
 
@@ -44,101 +42,14 @@ def matches(pattern, value):
     return isinstance(value, str) and re.fullmatch(pattern, value)
 
 
-def project_root(path=None):
-    if path is None:
-        root = Path.cwd().resolve()
-    else:
-        candidate = Path(path).resolve()
-        if candidate.name == "emulator.json" and candidate.parent.name == "qa":
-            return candidate.parents[1]
-        root = candidate.parent if candidate.is_file() or (
-            not candidate.exists() and candidate.suffix) else candidate
-    markers = (".git", PROJECT_NAME_FILE, "qa/emulator.json")
-    if any((root / marker).exists() for marker in markers):
-        return root
-    for parent in root.parents:
-        if any((parent / marker).exists() for marker in markers):
-            return parent
-    return root
-
-
-def read_project_declaration(root):
-    path = Path(root) / PROJECT_NAME_FILE
-    if not path.is_file():
-        return None
-    lines = path.read_text(encoding="utf8").splitlines()
-    require(len(lines) == 1 and lines[0] == lines[0].strip() and matches(NAME_PATTERN, lines[0]),
-            f"invalid {PROJECT_NAME_FILE}: expected one project name")
-    return lines[0]
-
-
-def git_origin_name(root):
-    root = Path(root)
-    if not (root / ".git").exists():
-        return None
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(root), "config", "--get", "remote.origin.url"],
-            capture_output=True, text=True, encoding="utf8", errors="replace", timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    urls = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    require(len(urls) == 1, "ambiguous Git origin URL")
-    leaf = re.split(r"[/\\:]", urls[0].rstrip("/\\"))[-1]
-    require(leaf, "invalid Git origin URL")
-    return leaf[:-4] if leaf.endswith(".git") else leaf
-
-
-def validate_project_name(name):
-    require(matches(NAME_PATTERN, name), f"invalid project name: {name!r}")
-    require(not SUFFIX_PATTERN.search(name),
-            f"project name {name!r} must not use a QA/UI/Fold suffix")
-
-
-def canonical_project_name(path=None, explicit=None):
-    if explicit is not None:
-        validate_project_name(explicit)
-        return explicit
-    root = project_root(path)
-    sources = {}
-    declared = read_project_declaration(root)
-    if declared is not None:
-        sources["project declaration"] = declared
-    origin = git_origin_name(root)
-    if origin is not None:
-        sources["Git origin"] = origin
-    require(sources,
-            f"cannot determine canonical project name for {root}; pass --expected-name, "
-            f"add {PROJECT_NAME_FILE}, or configure remote.origin.url")
-    names = set(sources.values())
-    require(len(names) == 1,
-            "project name sources disagree: "
-            + ", ".join(f"{key}={value!r}" for key, value in sources.items()))
-    name = names.pop()
-    validate_project_name(name)
-    return name
-
-
-def expected_project_name(spec_path=None):
-    return canonical_project_name(spec_path)
-
-
-def validate_name(name, expected_name):
-    validate_project_name(expected_name)
-    require(name == expected_name,
-            f"AVD name {name!r} must exactly match project name {expected_name!r}")
-
-
 def validate(spec, design=None, expected_name=None):
     fields(spec, ("schema_version", "name", "system_image", "display", "resources"),
            ("gpu", "settings", "provisions"))
     version = spec["schema_version"]
     require(type(version) is int and version == 1, "expected schema_version 1")
     require(matches(NAME_PATTERN, spec["name"]), "invalid AVD name")
-    validate_name(spec["name"],
-                  expected_name if expected_name is not None else canonical_project_name())
+    if expected_name is not None:
+        require(spec["name"] == expected_name, "unexpected AVD name")
     require(matches(r"system-images;android-[1-9][0-9]*;[a-z0-9_]+;(x86_64|arm64-v8a)",
                     spec["system_image"]), "invalid system_image")
     require(spec.get("gpu", "hardware-required") == "hardware-required", "invalid gpu policy")
@@ -212,7 +123,7 @@ def image_config(config, image):
     relative = Path(*image.split(";"))
     values = read_ini(config)
     require(values.get("image.sysdir.1", "").replace("\\", "/").rstrip("/") == relative.as_posix(),
-            "AVD image differs; delete and recreate the AVD")
+            "AVD image differs; preserve old data and initialize a clean AVD")
     return values
 
 
@@ -239,9 +150,9 @@ def check_fold_profile(values):
     for key, value in values.items():
         if key.startswith("hw.sensor.hinge.resizable."):
             require(key == "hw.sensor.hinge.resizable.config" and value == "1",
-                    "conflicting resizable hinge profile; delete and recreate the AVD")
+                    "conflicting resizable hinge profile; preserve old data and initialize a clean AVD")
     require(values.get("hw.device.name") == "pixel_fold",
-            "incompatible foldable profile; delete and recreate the AVD")
+            "incompatible foldable profile; preserve old data and initialize a clean AVD")
 
 
 def fold_state_pairs(output):
@@ -253,11 +164,11 @@ def check_fold_states(output):
     pairs = fold_state_pairs(output)
     states = dict(pairs)
     require(len(pairs) == len(states),
-            "ambiguous API 35 fold state map; delete and recreate the AVD")
+            "ambiguous API 35 fold state map; preserve old data and initialize a clean AVD")
     require(states.get("0") == "CLOSED" and states.get("2") == "OPENED"
             and list(states.values()).count("CLOSED") == 1
             and list(states.values()).count("OPENED") == 1,
-            "incompatible API 35 fold states; delete and recreate the AVD")
+            "incompatible API 35 fold states; preserve old data and initialize a clean AVD")
     return states
 
 
@@ -303,14 +214,15 @@ def display_records(dump):
 def check_displays(dump):
     records = display_records(dump)
     require(records, "missing display device info")
-    active = 0
+    active = []
     for record in records:
         state = re.search(r"\bstate(?:\s*=\s*|\s+)([A-Z][A-Z_]*)\b", record)
         kind = re.search(r"\btype(?:\s*=\s*|\s+)([A-Z][A-Z_]*)\b", record)
         require(state and kind, "incomplete display device info")
         if kind.group(1) != "VIRTUAL" and state.group(1) == "ON":
-            active += 1
-    require(active == 1, "expected exactly one active physical display")
+            active.append(record)
+    require(len(active) == 1, "expected exactly one active physical display")
+    return active[0]
 
 
 def check_wm_size(output, display, state=None):
@@ -327,6 +239,32 @@ def check_wm_size(output, display, state=None):
         require(size == folded, "folded display size does not match spec")
     else:
         require(size == opened, "unfolded display size does not match spec")
+    return size
+
+
+def check_panel(record, size):
+    match = re.search(r",\s*(\d+)\s*x\s*(\d+),", record)
+    require(match and tuple(map(int, match.groups())) == size, "active panel size differs from wm")
+    require(not re.search(r"\bcommittedState (?!ON\b)", record), "display transition in progress")
+
+
+def check_foreground(windows, package, size):
+    displays = re.split(r"(?m)^\s*Display: mDisplayId=(\d+)\b", windows)
+    require(len(displays) == 3 and displays[1] == "0", "expected only default logical display")
+    require(re.findall(r"\bcur=(\d+x\d+)\b", displays[2]) == [f"{size[0]}x{size[1]}"],
+            "window geometry differs from active panel")
+    for field in ("mCurrentFocus", "mFocusedApp"):
+        owners = re.findall(rf"(?m)^\s*{field}=.*?\bu\d+ ([\w.]+)/", displays[2])
+        require(owners == [package], f"{field} does not belong to {package}")
+
+
+def check_posture(dump, state):
+    for key in ("Base", "Committed"):
+        values = re.findall(rf"(?m)^\s*m{key}State=(.*)$", dump)
+        require(len(values) == 1 and fold_state_pairs(values[0]) == [state],
+                f"{key} posture differs from current state")
+    for key in ("Pending", "Override"):
+        require(f"m{key}State=Optional.empty" in dump, "pending or overridden posture")
 
 
 def configure(root, spec, directory, cores, memory, gpu):
@@ -535,6 +473,9 @@ def operate(spec, args, root, adb):
     serial = find(adb, name)
     reused = bool(serial)
     result = dict(avd=name, serial=serial, gpu_renderer=None, shizuku_running=False)
+    verify = args.command == "verify"
+    if verify:
+        require(serial, f"{name} is not running")
     if not up and not serial:
         return result
     process = None
@@ -589,15 +530,23 @@ def operate(spec, args, root, adb):
         def shell(*parts):
             return device("shell", *parts)
 
-        hardware = directory / "hardware-qemu.ini" if up and not args.allow_software_gpu else None
+        hardware = directory / "hardware-qemu.ini" if verify or (up and not args.allow_software_gpu) else None
         result["gpu_renderer"] = renderer(shell("dumpsys", "SurfaceFlinger"), hardware)
-        if up:
-            check_displays(shell("dumpsys", "display"))
+        if up or verify:
+            panel = check_displays(shell("dumpsys", "display"))
             state = None
             if spec["system_image"].split(";")[1] == "android-35":
                 states = check_fold_states(shell("cmd", "device_state", "print-states"))
                 state = check_fold_state(shell("cmd", "device_state", "print-state"), states)
-            check_wm_size(shell("wm", "size"), spec["display"], state)
+            size = check_wm_size(shell("wm", "size"), spec["display"], state)
+            check_panel(panel, size)
+            if verify:
+                require(state and state[1] == args.posture, "unexpected or unsupported posture")
+                check_posture(shell("dumpsys", "device_state"), state)
+                check_foreground(shell("dumpsys", "window", "displays"), args.package, size)
+                require(named(adb, serial, name), "AVD changed during verification")
+                result.update(posture=state[1], size=size, package=args.package, display_id=0)
+        if up:
             provision(spec, device, shell, args)
         result["shizuku_running"] = running(shell)
         return result
@@ -624,7 +573,7 @@ def operate(spec, args, root, adb):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("validate", "up", "status", "down"):
+    for name in ("validate", "up", "status", "down", "verify"):
         sub = commands.add_parser(name)
         sub.add_argument("spec", type=Path)
         sub.add_argument("--expected-name")
@@ -634,6 +583,9 @@ def main():
         sub.add_argument("--sdk", default=os.getenv("ANDROID_SDK_ROOT") or os.getenv("ANDROID_HOME"))
         if name != "down":
             sub.add_argument("--json", action="store_true")
+        if name == "verify":
+            sub.add_argument("--posture", required=True, choices=("CLOSED", "OPENED"))
+            sub.add_argument("--package", required=True)
         if name == "up":
             for option in ("cores", "memory", "port"):
                 sub.add_argument("--" + option, type=int)
@@ -644,8 +596,7 @@ def main():
     args = parser.parse_args()
     try:
         spec = json.loads(args.spec.read_text(encoding="utf8"), object_pairs_hook=unique)
-        expected_name = canonical_project_name(args.spec, args.expected_name)
-        validate(spec, getattr(args, "design_md", None), expected_name)
+        validate(spec, getattr(args, "design_md", None), args.expected_name)
         if args.command == "validate":
             print("Valid:", spec["name"])
             return

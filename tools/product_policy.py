@@ -184,9 +184,8 @@ def check_emulator(root, expected_name=None):
         sys.path.insert(0, str(tools))
     import emulator as emulator_tool
     try:
-        expected = emulator_tool.canonical_project_name(root, expected_name)
         data = json.loads(spec.read_text(encoding="utf8"), object_pairs_hook=emulator_tool.unique)
-        emulator_tool.validate(data, expected_name=expected)
+        emulator_tool.validate(data, expected_name=expected_name)
     except (OSError, ValueError) as error:
         require(False, "emulator-name", f"{spec}: {error}")
 
@@ -490,6 +489,8 @@ def sources(root, *, files=None, expected_name=None):
     check_emulator(root, expected_name)
     if root.resolve() == SILL:
         red_lines((root / "AGENTS.md").read_text(encoding="utf8"))
+    if files is None and not (root / ".git").exists():
+        files = (path.relative_to(root) for path in root.rglob("*") if path.is_file())
     if files is None:
         files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others",
                                          "--exclude-standard"], cwd=root).decode().split("\0")

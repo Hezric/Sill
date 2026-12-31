@@ -13,22 +13,14 @@ python tools/emulator.py down qa/emulator.json
 ```
 
 In a consuming checkout, copy the [example](../qa/emulator.json), set
-`name` to the consuming project/repository name exactly, and invoke
+`name` to a unique AVD identifier, and invoke
 `vendor/sill/tools/emulator.py` with your spec. The [validator](../tools/emulator.py)
 defines version 1. Unknown fields and duplicate keys fail. Validation is offline.
 
 - `name` uses ASCII letters, digits, underscores and hyphens, starting with
-  a letter or digit, and must exactly match the canonical project name.
-  Suffixes such as `QA`, `UI`, `_UI`, or `-Fold*` are rejected; keep one
-  declared AVD per project and serialize operations. The shared resolver
-  gives explicit `--expected-name NAME` first priority, then the tracked
-  `qa/project-name` declaration, then the `git` `origin` URL repository name;
-  declaration and origin must agree when both exist. It never falls back to
-  the checkout directory or branch name, which may be renamed or a worktree,
-  and fails closed when no trusted name is available. `product_policy.py --sources`
-  accepts `--expected-name` and enforces the same check. The
-  declaration is one project name line in `qa/project-name`; Sill tracks
-  `Sill`. `system_image` is the SDK package ID. Select an ABI compatible with
+  a letter or digit, up to 64 characters. No Git metadata is needed.
+  Use `--expected-name NAME` to require a particular AVD identity.
+  `system_image` is the SDK package ID. Select an ABI compatible with
   the host (use `arm64-v8a` on Apple silicon). Missing images download on
   first use.
 - `display` gives the open pixel width and height, shared DPI and a folded
@@ -55,7 +47,7 @@ defines version 1. Unknown fields and duplicate keys fail. Validation is offline
 
 The SDK's `pixel_fold` hardware profile creates two physical displays on the
 API 35 example image. A generic hinge can report CLOSED while the application
-still occupies the inner display. Delete and recreate the project AVD when
+still occupies the inner display. Preserve the old AVD and initialize clean storage when
 migrating an older hinge profile. Changing the hardware name alone can leave
 a stale guest state map with both panels active. Configuration checks reject a
 conflicting `hw.device.name` and `hw.sensor.hinge.resizable.*` keys; only the
@@ -179,3 +171,13 @@ positive-`weight` sibling. The offline
 [helper suite](../tests/ui_gate/check.py) covers lint rules, scenario
 validation, PNG decoding, and matrix composition; `check.py` runs it and the
 lint automatically.
+
+## Foreground verification
+
+After opening the app on an API 35 foldable, run
+`python tools/emulator.py verify qa/emulator.json --posture CLOSED --package org.example.app --json`
+(or use `OPENED`). This read-only check requires a running named AVD, hardware GPU,
+settled physical posture without overrides, one active panel, matching physical
+and logical dimensions and both window and activity focus on display 0.
+`status` is diagnostic only. For incompatible guest data, shut down and preserve
+the AVD directory and index before initializing clean storage.

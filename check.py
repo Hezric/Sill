@@ -33,7 +33,7 @@ def run_emulator_suite() -> str:
     key = cache.fingerprint(
         "run-emulator",
         files=(suite_path, ROOT / "tools/emulator.py", ROOT / "qa/emulator.json",
-               ROOT / "qa/project-name", ROOT / "DESIGN.md"),
+               ROOT / "DESIGN.md"),
     )
 
     def execute() -> str:
@@ -61,8 +61,7 @@ def run_ui_gate_suite() -> str:
     key = cache.fingerprint(
         "run-ui-gate",
         files=(suite_path, ROOT / "tools/ui_gate.py", ROOT / "tools/ui_lint.py",
-               ROOT / "tools/UiGateSigner.java", ROOT / "qa/emulator.json",
-               ROOT / "qa/project-name"),
+               ROOT / "tools/UiGateSigner.java", ROOT / "qa/emulator.json"),
         dirs=(ROOT / "tests/ui_gate/fixture", ROOT / "instrumentation"),
     )
 
