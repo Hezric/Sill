@@ -20,6 +20,8 @@ PACKAGE = "moe.shizuku.privileged.api"
 SCALES = {"window_animation_scale", "transition_animation_scale", "animator_duration_scale"}
 NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
 SUFFIX_PATTERN = re.compile(r"(?i)(?:qa|ui|fold[\w-]*)$")
+PROJECT_NAME_FILE = "qa/project-name"
+POPEN = subprocess.Popen
 
 
 def require(ok, message):
@@ -42,21 +44,91 @@ def matches(pattern, value):
     return isinstance(value, str) and re.fullmatch(pattern, value)
 
 
-def expected_project_name(spec_path=None):
-    if spec_path is not None:
-        candidate = Path(spec_path).resolve()
+def project_root(path=None):
+    if path is None:
+        root = Path.cwd().resolve()
+    else:
+        candidate = Path(path).resolve()
         if candidate.name == "emulator.json" and candidate.parent.name == "qa":
-            return candidate.parents[1].name
-    return Path.cwd().resolve().name
+            return candidate.parents[1]
+        root = candidate.parent if candidate.is_file() or (
+            not candidate.exists() and candidate.suffix) else candidate
+    markers = (".git", PROJECT_NAME_FILE, "qa/emulator.json")
+    if any((root / marker).exists() for marker in markers):
+        return root
+    for parent in root.parents:
+        if any((parent / marker).exists() for marker in markers):
+            return parent
+    return root
+
+
+def read_project_declaration(root):
+    path = Path(root) / PROJECT_NAME_FILE
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf8").splitlines()
+    require(len(lines) == 1 and lines[0] == lines[0].strip() and matches(NAME_PATTERN, lines[0]),
+            f"invalid {PROJECT_NAME_FILE}: expected one project name")
+    return lines[0]
+
+
+def git_origin_name(root):
+    root = Path(root)
+    if not (root / ".git").exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "config", "--get", "remote.origin.url"],
+            capture_output=True, text=True, encoding="utf8", errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    urls = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    require(len(urls) == 1, "ambiguous Git origin URL")
+    leaf = re.split(r"[/\\:]", urls[0].rstrip("/\\"))[-1]
+    require(leaf, "invalid Git origin URL")
+    return leaf[:-4] if leaf.endswith(".git") else leaf
+
+
+def validate_project_name(name):
+    require(matches(NAME_PATTERN, name), f"invalid project name: {name!r}")
+    require(not SUFFIX_PATTERN.search(name),
+            f"project name {name!r} must not use a QA/UI/Fold suffix")
+
+
+def canonical_project_name(path=None, explicit=None):
+    if explicit is not None:
+        validate_project_name(explicit)
+        return explicit
+    root = project_root(path)
+    sources = {}
+    declared = read_project_declaration(root)
+    if declared is not None:
+        sources["project declaration"] = declared
+    origin = git_origin_name(root)
+    if origin is not None:
+        sources["Git origin"] = origin
+    require(sources,
+            f"cannot determine canonical project name for {root}; pass --expected-name, "
+            f"add {PROJECT_NAME_FILE}, or configure remote.origin.url")
+    names = set(sources.values())
+    require(len(names) == 1,
+            "project name sources disagree: "
+            + ", ".join(f"{key}={value!r}" for key, value in sources.items()))
+    name = names.pop()
+    validate_project_name(name)
+    return name
+
+
+def expected_project_name(spec_path=None):
+    return canonical_project_name(spec_path)
 
 
 def validate_name(name, expected_name):
-    require(matches(NAME_PATTERN, expected_name),
-            f"invalid project name for AVD: {expected_name!r}")
+    validate_project_name(expected_name)
     require(name == expected_name,
             f"AVD name {name!r} must exactly match project name {expected_name!r}")
-    require(not SUFFIX_PATTERN.search(name),
-            f"AVD name {name!r} must use the project name without a QA/UI/Fold suffix")
 
 
 def validate(spec, design=None, expected_name=None):
@@ -66,7 +138,7 @@ def validate(spec, design=None, expected_name=None):
     require(type(version) is int and version == 1, "expected schema_version 1")
     require(matches(NAME_PATTERN, spec["name"]), "invalid AVD name")
     validate_name(spec["name"],
-                  expected_name if expected_name is not None else expected_project_name())
+                  expected_name if expected_name is not None else canonical_project_name())
     require(matches(r"system-images;android-[1-9][0-9]*;[a-z0-9_]+;(x86_64|arm64-v8a)",
                     spec["system_image"]), "invalid system_image")
     require(spec.get("gpu", "hardware-required") == "hardware-required", "invalid gpu policy")
@@ -300,11 +372,81 @@ def named(adb, serial, name):
     return adb("-s", serial, "emu", "avd", "name").splitlines() in ([name], [name, "OK"])
 
 
-def find(adb, name):
-    devices = re.findall(r"^(emulator-\d+)\s+device\b", adb("devices"), re.M)
-    found = [s for s in devices if named(adb, s, name)]
+def adb_devices(adb):
+    states = {}
+    for line in adb("devices").splitlines():
+        match = re.match(r"^(emulator-\d+)\s+(\S+)\s*$", line.strip())
+        if match:
+            states[match.group(1)] = match.group(2)
+    return states
+
+
+def find_online(adb, name):
+    states = adb_devices(adb)
+    found = [serial for serial, state in states.items()
+             if state == "device" and named(adb, serial, name)]
     require(len(found) <= 1, f"multiple instances of {name}")
     return found[0] if found else None
+
+
+def find(adb, name):
+    states = adb_devices(adb)
+    found = [serial for serial, state in states.items()
+             if state == "device" and named(adb, serial, name)]
+    require(len(found) <= 1, f"multiple instances of {name}")
+    if found:
+        return found[0]
+    unsettled = [f"{serial} {state}" for serial, state in states.items() if state != "device"]
+    require(not unsettled,
+            f"cannot confirm AVD {name}: emulator device state is " + ", ".join(unsettled))
+    return None
+
+
+def process_alive(pid):
+    if pid is None:
+        return False
+    pid = int(pid)
+    if os.name == "nt":
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return kernel32.GetLastError() == 5
+        try:
+            exit_code = ctypes.c_ulong()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+                        and exit_code.value == STILL_ACTIVE)
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def terminate_process(process, timeout=10):
+    if process is None or process.poll() is not None:
+        return
+    if os.name == "nt" and isinstance(process, POPEN):
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       capture_output=True, timeout=timeout)
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=timeout)
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=timeout)
 
 
 def down(adb, name):
@@ -423,12 +565,13 @@ def operate(spec, args, root, adb):
                     cmd.extend(["-port", str(args.port)])
                 process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL)
+                result["pid"] = process.pid
             deadline = time.monotonic() + 240
             while time.monotonic() < deadline:
                 if process and process.poll() is not None:
                     raise RuntimeError("emulator exited during boot")
                 if not serial:
-                    candidate = find(adb, name)
+                    candidate = find_online(adb, name)
                     if candidate and args.port:
                         require(candidate == f"emulator-{args.port}", "unexpected emulator port")
                     serial = candidate
@@ -459,18 +602,22 @@ def operate(spec, args, root, adb):
         result["shizuku_running"] = running(shell)
         return result
     except BaseException:
-        if process and process.poll() is None:
+        if process is not None:
             try:
+                if not serial:
+                    try:
+                        serial = find_online(adb, name)
+                    except Exception:
+                        serial = None
                 if serial and named(adb, serial, name):
                     adb("-s", serial, "emu", "kill")
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        pass
+                    if process.poll() is None:
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            pass
             finally:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=10)
+                terminate_process(process)
         raise
 
 
@@ -497,7 +644,7 @@ def main():
     args = parser.parse_args()
     try:
         spec = json.loads(args.spec.read_text(encoding="utf8"), object_pairs_hook=unique)
-        expected_name = args.expected_name or expected_project_name(args.spec)
+        expected_name = canonical_project_name(args.spec, args.expected_name)
         validate(spec, getattr(args, "design_md", None), expected_name)
         if args.command == "validate":
             print("Valid:", spec["name"])

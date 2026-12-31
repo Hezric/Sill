@@ -18,14 +18,19 @@ In a consuming checkout, copy the [example](../qa/emulator.json), set
 defines version 1. Unknown fields and duplicate keys fail. Validation is offline.
 
 - `name` uses ASCII letters, digits, underscores and hyphens, starting with
-  a letter or digit, and must exactly match the project root/repository name.
+  a letter or digit, and must exactly match the canonical project name.
   Suffixes such as `QA`, `UI`, `_UI`, or `-Fold*` are rejected; keep one
-  declared AVD per project and serialize operations. Infer the name from the
-  checkout root or pass `--expected-name NAME` when it differs from the
-  canonical project name. `product_policy.py --sources` enforces the same
-  check fail-closed for consumers. `system_image` is the SDK package ID.
-  Select an ABI compatible with the host (use `arm64-v8a` on Apple silicon).
-  Missing images download on first use.
+  declared AVD per project and serialize operations. The shared resolver
+  gives explicit `--expected-name NAME` first priority, then the tracked
+  `qa/project-name` declaration, then the `git` `origin` URL repository name;
+  declaration and origin must agree when both exist. It never falls back to
+  the checkout directory or branch name, which may be renamed or a worktree,
+  and fails closed when no trusted name is available. `product_policy.py --sources`
+  accepts `--expected-name` and enforces the same check. The
+  declaration is one project name line in `qa/project-name`; Sill tracks
+  `Sill`. `system_image` is the SDK package ID. Select an ABI compatible with
+  the host (use `arm64-v8a` on Apple silicon). Missing images download on
+  first use.
 - `display` gives the open pixel width and height, shared DPI and a folded
   rectangle starting at the top left. Width in dp equals pixels × 160 / DPI.
   `--design-md` checks both widths against [QA widths](../DESIGN.md#look-and-feel).
@@ -130,21 +135,28 @@ declared anchor and non-overlap pair appears in the returned evidence with
 passing geometry; missing, extra, duplicate, or failed evidence fails the
 cell. It then captures a full-screen PNG and checks that it decodes, matches
 the current form factor, and is not blank. Any missing cell, wrong posture,
-wrong theme, blank image, or geometry failure exits nonzero. Success writes
-per-cell PNGs, `app-ui-matrix.png` with labelled cells, and `report.json` to
-`--out-dir`; keep those artifacts outside Git.
+wrong theme, blank image, or geometry failure exits nonzero. The
+instrumentation waits for layout, the first draw, and composited frames, then
+captures the full-screen PNG while the measured activity is still foreground;
+the runner pulls and validates that capture. Success writes per-cell PNGs,
+`app-ui-matrix.png` with labelled cells, and `report.json` to `--out-dir`;
+keep those artifacts outside Git.
 
 The runner creates an isolated temporary `ANDROID_AVD_HOME` (with matching
 isolated Android user and emulator homes) inside its temporary work
 directory and passes that environment to `emulator.py`, `avdmanager`, and the
 emulator process. The AVD is created and booted there, so the user's global
 `~/.android/avd` is never read or modified and no `*QA` or `*_UI` ghost AVDs
-are created. In its finalizer, the runner gracefully stops the AVD, confirms
-it is offline, and only then removes the temporary directory on both success
-and failure. It still lists active and retained packages on the booted AVD
-and fails closed if either the scenario target package or test package is
-already present, leaving existing app data untouched. Packages installed by
-this run are uninstalled before the AVD it started is shut down.
+are created. It records the started emulator PID and port, treats `offline`
+or `unauthorized` ADB entries as active, and waits for both the ADB entry and
+process to exit. In its finalizer, the runner gracefully stops the AVD and
+confirms shutdown before removing the temporary directory on success or
+failure. If shutdown times out, it preserves the temporary AVD directory and
+reports its path, serial, port, and PID instead of deleting it while a
+process may still be running. It still lists active and retained packages on
+the booted AVD and fails closed if either the scenario target package or test
+package is already present, leaving existing app data untouched. Packages
+installed by this run are uninstalled before the AVD it started is shut down.
 
 The reusable platform-only base lives in
 [`instrumentation/com/hezric/sill/UiGeometry.java`](../instrumentation/com/hezric/sill/UiGeometry.java)

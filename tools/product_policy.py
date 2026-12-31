@@ -175,7 +175,7 @@ def git_inventory(root):
     return tracked, all_files
 
 
-def check_emulator(root):
+def check_emulator(root, expected_name=None):
     spec = Path(root) / "qa/emulator.json"
     if not spec.is_file():
         return
@@ -184,8 +184,9 @@ def check_emulator(root):
         sys.path.insert(0, str(tools))
     import emulator as emulator_tool
     try:
+        expected = emulator_tool.canonical_project_name(root, expected_name)
         data = json.loads(spec.read_text(encoding="utf8"), object_pairs_hook=emulator_tool.unique)
-        emulator_tool.validate(data, expected_name=Path(root).resolve().name)
+        emulator_tool.validate(data, expected_name=expected)
     except (OSError, ValueError) as error:
         require(False, "emulator-name", f"{spec}: {error}")
 
@@ -484,9 +485,9 @@ def red_lines(text):
             "preserve the red lines and approval boundary", "AGENTS.md")
 
 
-def sources(root, *, files=None):
+def sources(root, *, files=None, expected_name=None):
     bilingual(root)
-    check_emulator(root)
+    check_emulator(root, expected_name)
     if root.resolve() == SILL:
         red_lines((root / "AGENTS.md").read_text(encoding="utf8"))
     if files is None:
@@ -537,6 +538,7 @@ if __name__ == "__main__":
     mode.add_argument("--package", type=Path)
     parser.add_argument("--private", action="store_true")
     parser.add_argument("--library", action="store_true")
+    parser.add_argument("--expected-name")
     args = parser.parse_args()
     if args.debug_badging:
         check_debug(Path.cwd(), args.debug_badging.read_text(encoding="utf8"))
@@ -553,6 +555,6 @@ if __name__ == "__main__":
         if not args.package and not args.sources:
             tracked, all_files = git_inventory(cwd)
         if not args.package:
-            sources(cwd, files=all_files)
+            sources(cwd, files=all_files, expected_name=args.expected_name)
         if not args.sources:
             documents(args.package or cwd, bool(args.package), args.private, args.library, tracked=tracked)

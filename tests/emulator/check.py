@@ -1,6 +1,7 @@
 """No SDK, device or network access."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,29 @@ class EmulatorTest(unittest.TestCase):
         other.write_text("QA widths: 360dp / 720dp")
         with self.assertRaises(ValueError):
             em.validate(self.spec, other)
+
+    def test_canonical_project_name_sources(self):
+        root = self.root / "feature-one"
+        (root / "qa").mkdir(parents=True)
+        declaration = root / "qa/project-name"
+        declaration.write_text("Demo\n", encoding="utf8")
+        self.assertEqual(em.canonical_project_name(root), "Demo")
+        em.validate(self.spec | {"name": "Demo"}, expected_name="Demo")
+        with self.assertRaisesRegex(ValueError, "project name"):
+            em.validate(self.spec | {"name": "feature-one"}, expected_name="Demo")
+        self.assertEqual(em.canonical_project_name(root, "Override"), "Override")
+        declaration.unlink()
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
+                        "git@example.test:acme/Demo.git"], check=True)
+        self.assertEqual(em.canonical_project_name(root), "Demo")
+        declaration.write_text("Other\n", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            em.canonical_project_name(root)
+        declaration.unlink()
+        shutil.rmtree(root / ".git")
+        with self.assertRaisesRegex(ValueError, "canonical project name"):
+            em.canonical_project_name(root)
 
     def test_name_matches_project(self):
         self.assertEqual(self.spec["name"], "Sill")
@@ -160,6 +184,17 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual(shell.call_args.args, ("pidof shizuku_server || true",))
             self.assertEqual("libshizuku.so" in str(shell.call_args_list), not live)
 
+    def test_offline_and_unauthorized_are_not_stopped(self):
+        for state in ("offline", "unauthorized"):
+            adb = Mock(return_value=f"List of devices attached\nemulator-5580\t{state}\n")
+            with self.subTest(state=state), self.assertRaisesRegex(ValueError, state):
+                em.find(adb, "Sill")
+            with self.subTest(down=state), self.assertRaisesRegex(ValueError, state):
+                em.down(adb, "Sill")
+            self.assertFalse(any("kill" in str(call) for call in adb.call_args_list))
+            with self.subTest(status=state), self.assertRaisesRegex(ValueError, state):
+                em.operate(self.spec, Mock(command="status"), self.root, adb)
+
     def test_boot_failure(self):
         adb = Mock(side_effect=["", "emulator-5580 device", "Sill\nOK",
                                 RuntimeError("disconnected"), "Sill\nOK", "OK"])
@@ -171,7 +206,25 @@ class EmulatorTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "disconnected"):
                 em.operate(self.spec, args, self.root, adb)
             self.assertEqual(adb.call_args.args, ("-s", "emulator-5580", "emu", "kill"))
+            launch.return_value.terminate.assert_called_once()
             launch.return_value.wait.assert_called()
+
+    def test_interrupted_start_kills_stuck_process(self):
+        adb = Mock(side_effect=["", "emulator-5580 device", "Sill\nOK",
+                                RuntimeError("disconnected"), "Sill\nOK", "OK"])
+        args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
+                    allow_software_gpu=False)
+        process = Mock(pid=4321)
+        process.poll.return_value = None
+        process.wait.side_effect = [subprocess.TimeoutExpired("emulator", 10),
+                                    subprocess.TimeoutExpired("emulator", 10), None]
+        with patch.object(em, "configure"), patch.object(em, "tool"), \
+                patch.object(em, "avd_dir"), patch.object(em.subprocess, "Popen",
+                                                              return_value=process):
+            with self.assertRaisesRegex(RuntimeError, "disconnected"):
+                em.operate(self.spec, args, self.root, adb)
+        process.terminate.assert_called_once()
+        process.kill.assert_called_once()
 
     def test_reuse_mismatch(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, allow_software_gpu=False)

@@ -40,6 +40,7 @@ PACKAGE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
 ANCHOR_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+STOP_TIMEOUT = 90
 
 
 class GateError(Exception):
@@ -634,38 +635,73 @@ def adb(tools, serial, *parts, timeout=60, binary=False):
     return result.stdout.decode("utf8", errors="replace").replace("\r\n", "\n").strip()
 
 
+def retry_while_pending(action, timeout=90):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return action()
+        except RuntimeError as error:
+            if "emulator device state is" not in str(error) or time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
+
+
 def start_avd(tools, spec_path, args, env=None, expected_name=None):
-    result = run_emulator("up", spec_path, tools, args, timeout=420,
-                          env=env, expected_name=expected_name)
+    result = retry_while_pending(lambda: run_emulator(
+        "up", spec_path, tools, args, timeout=420,
+        env=env, expected_name=expected_name))
     if result.get("reused"):
         raise GateError("AVD became active during gate startup; refusing to reuse it")
     if not result.get("serial"):
         raise GateError("emulator did not report a serial")
-    return result["serial"]
+    serial = result["serial"]
+    port = result.get("port")
+    if port is None:
+        match = re.fullmatch(r"emulator-(\d+)", serial)
+        port = int(match.group(1)) if match else None
+    return {"serial": serial, "pid": result.get("pid"), "port": port}
 
 
-def stop_avd(tools, spec_path, args, env=None, expected_name=None):
-    errors = []
+def stop_avd(tools, spec_path, args, env=None, expected_name=None, identity=None):
+    identity = identity or {}
+    serial = identity.get("serial")
+    pid = identity.get("pid")
+    port = identity.get("port")
+    if port is None and serial:
+        match = re.fullmatch(r"emulator-(\d+)", serial)
+        port = int(match.group(1)) if match else None
+    down_error = None
     try:
         run_emulator("down", spec_path, tools, args, timeout=60,
                      env=env, expected_name=expected_name)
     except Exception as error:
-        errors.append(str(error))
-    deadline = time.monotonic() + 90
+        down_error = str(error)
+    deadline = time.monotonic() + STOP_TIMEOUT
     stopped = False
+    last_error = None
     while time.monotonic() < deadline:
         try:
+            if pid is not None and emu.process_alive(pid):
+                raise RuntimeError(f"emulator process {pid} is still running")
             status = run_emulator("status", spec_path, tools, args, timeout=30,
                                   env=env, expected_name=expected_name)
             if not status.get("serial"):
                 stopped = True
                 break
         except Exception as error:
-            errors.append(str(error))
+            last_error = str(error)
         time.sleep(1)
     if not stopped:
-        errors.append("emulator did not stop within 90 seconds")
-    if errors:
+        details = []
+        if serial:
+            details.append(f"serial={serial}")
+        if port is not None:
+            details.append(f"port={port}")
+        if pid is not None:
+            details.append(f"pid={pid}")
+        suffix = f" ({', '.join(details)})" if details else ""
+        errors = [message for message in (down_error, last_error) if message]
+        errors.append(f"emulator did not stop within {STOP_TIMEOUT} seconds{suffix}")
         raise RuntimeError("; ".join(dict.fromkeys(errors)))
 
 
@@ -759,13 +795,18 @@ def parse_instrumentation_output(output):
     raise RuntimeError(f"instrumentation result missing: {output[-1200:]}")
 
 
-def run_instrumentation(tools, serial, scenario, target_package, test_package, instrumentation):
+def run_instrumentation(tools, serial, scenario, target_package, test_package, instrumentation,
+                        screenshot_path=None):
     payload = json.dumps(scenario, separators=(",", ":"), ensure_ascii=False)
     encoded = base64.b64encode(payload.encode("utf8")).decode("ascii")
     component = f"{test_package}/{instrumentation}"
     force_stop(tools, serial, target_package)
-    output = adb(tools, serial, "shell", "am", "instrument", "-w", "-r",
-                 "-e", "scenario_b64", encoded, component, timeout=180)
+    command = ["shell", "am", "instrument", "-w", "-r",
+               "-e", "scenario_b64", encoded]
+    if screenshot_path is not None:
+        command.extend(["-e", "screenshot_path", str(screenshot_path)])
+    command.append(component)
+    output = adb(tools, serial, *command, timeout=180)
     return parse_instrumentation_output(output)
 
 
@@ -1020,15 +1061,26 @@ def capture_screenshot(tools, serial, destination):
                        capture_output=True, timeout=30)
 
 
+def pull_captured_screenshot(tools, serial, remote, destination):
+    try:
+        adb(tools, serial, "pull", remote, str(destination), timeout=60)
+        return Path(destination).read_bytes()
+    finally:
+        subprocess.run([str(tools["adb"]), "-s", serial, "shell", "rm", "-f", remote],
+                       capture_output=True, timeout=30)
+
+
 def run_gate_inner(args, scenario, report, out_dir):
-    with tempfile.TemporaryDirectory(prefix="sill-ui-gate-") as folder:
-        work = Path(folder)
+    work = Path(tempfile.mkdtemp(prefix="sill-ui-gate-"))
+    preserve_work = False
+    try:
         started = False
         serial = None
+        avd = None
         installed = []
         primary_error = None
         cleanup_errors = []
-        expected_name = getattr(args, "expected_name", None) or emu.expected_project_name(args.spec)
+        expected_name = emu.canonical_project_name(args.spec, getattr(args, "expected_name", None))
         android_home = work / "android-home"
         avd_home = android_home / "avd"
         avd_home.mkdir(parents=True)
@@ -1052,8 +1104,9 @@ def run_gate_inner(args, scenario, report, out_dir):
             app_copy = work / "app-unsigned.apk"
             shutil.copyfile(args.apk, app_copy)
             report["app_apk_sha256"] = sha256_file(args.apk)
-            status = run_emulator("status", temp_spec, tools, args, timeout=60,
-                                  env=gate_env, expected_name=expected_name)
+            status = retry_while_pending(lambda: run_emulator(
+                "status", temp_spec, tools, args, timeout=60,
+                env=gate_env, expected_name=expected_name))
             if status.get("serial"):
                 raise GateError(f"AVD {status.get('avd')} is already running on "
                                 f"{status['serial']}; stop it before running the gate")
@@ -1078,7 +1131,8 @@ def run_gate_inner(args, scenario, report, out_dir):
             test_signed = work / "test-signed.apk"
             sign_apk(tools, test_unsigned, test_signed, key, alias, passphrase)
 
-            serial = start_avd(tools, temp_spec, args, env=gate_env, expected_name=expected_name)
+            avd = start_avd(tools, temp_spec, args, env=gate_env, expected_name=expected_name)
+            serial = avd["serial"]
             started = True
             ensure_packages_absent(list_installed_packages(tools, serial), scenario)
             install_apk(tools, serial, app_signed)
@@ -1098,9 +1152,11 @@ def run_gate_inner(args, scenario, report, out_dir):
                              env=gate_env, expected_name=expected_name)
                 state_name, state_size = read_device_state(tools, serial, spec["display"])
                 set_night(tools, serial, cell["night"])
+                remote_screenshot = f"/data/local/tmp/sill-ui-gate-{cell['name']}.png"
                 result = run_instrumentation(
                     tools, serial, scenario, scenario["target_package"],
-                    scenario["test_package"], scenario["instrumentation"])
+                    scenario["test_package"], scenario["instrumentation"],
+                    screenshot_path=remote_screenshot)
                 cell_report = {
                     "name": cell["name"],
                     "expected": {
@@ -1137,7 +1193,8 @@ def run_gate_inner(args, scenario, report, out_dir):
                 if errors:
                     raise GateError([f"{cell['name']}: {message}" for message in errors])
                 screenshot_path = out_dir / f"{cell['name']}.png"
-                raw = capture_screenshot(tools, serial, screenshot_path)
+                raw = pull_captured_screenshot(
+                    tools, serial, remote_screenshot, screenshot_path)
                 image, stats = validate_screenshot(
                     raw, cell["width_px"], cell["height_px"], cell["name"])
                 cell_report["screenshot"] = {
@@ -1169,9 +1226,17 @@ def run_gate_inner(args, scenario, report, out_dir):
                 try:
                     if tools_for_cleanup is not None and spec_for_cleanup is not None:
                         stop_avd(tools_for_cleanup, spec_for_cleanup, args,
-                                 env=gate_env, expected_name=expected_name)
+                                 env=gate_env, expected_name=expected_name, identity=avd)
                 except Exception as error:
                     cleanup_errors.append(f"emulator cleanup failed: {error}")
+                    preserve_work = True
+        if not preserve_work and work.exists():
+            try:
+                shutil.rmtree(work)
+            except OSError as error:
+                preserve_work = True
+                cleanup_errors.append(
+                    f"temporary directory cleanup failed at {work}: {error}")
         if cleanup_errors:
             cleanup_text = "; ".join(cleanup_errors)
             if primary_error is None:
@@ -1181,8 +1246,31 @@ def run_gate_inner(args, scenario, report, out_dir):
                     primary_error.errors + [f"cleanup failed: {cleanup_text}"])
             else:
                 primary_error = GateError([str(primary_error), f"cleanup failed: {cleanup_text}"])
+        if preserve_work:
+            recovery = {
+                "path": str(work),
+                "serial": avd.get("serial") if avd else serial,
+                "port": avd.get("port") if avd else None,
+                "pid": avd.get("pid") if avd else None,
+            }
+            report["recovery"] = recovery
+            details = ", ".join(
+                f"{key}={recovery[key]}"
+                for key in ("serial", "port", "pid") if recovery[key] is not None)
+            message = f"temporary AVD preserved at {recovery['path']}"
+            if details:
+                message += f" ({details})"
+            if primary_error is None:
+                primary_error = GateError([message])
+            elif isinstance(primary_error, GateError):
+                primary_error = GateError(primary_error.errors + [message])
+            else:
+                primary_error = GateError([str(primary_error), message])
         if primary_error is not None:
             raise primary_error
+    finally:
+        if not preserve_work and work.exists():
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def write_report(out_dir, report):

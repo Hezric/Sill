@@ -6,13 +6,17 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.view.Choreographer;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -37,6 +41,7 @@ public class UiGateInstrumentation extends Instrumentation {
             if (encoded == null || encoded.isEmpty()) {
                 throw new IllegalArgumentException("missing scenario_b64 instrumentation argument");
             }
+            String screenshotPath = arguments.getString("screenshot_path");
             JSONObject scenario = new JSONObject(new String(
                     Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8));
             String packageName = scenario.getString("target_package");
@@ -59,6 +64,9 @@ public class UiGateInstrumentation extends Instrumentation {
                 }
             });
             UiGeometry.Report report = reportHolder[0];
+            if (screenshotPath != null && !screenshotPath.isEmpty()) {
+                captureScreenshot(this, screenshotPath);
+            }
             output.put("ok", report.ok());
             output.put("scenario", scenario.optString("name", ""));
             output.put("target_package", packageName);
@@ -92,6 +100,7 @@ public class UiGateInstrumentation extends Instrumentation {
             instrumentation.runOnMainSync(() -> {
                 View decor = activity.getWindow().getDecorView();
                 ready[0] = decor.isAttachedToWindow() && decor.isLaidOut()
+                        && decor.isShown() && decor.getWindowVisibility() == View.VISIBLE
                         && decor.getWidth() > 0 && decor.getHeight() > 0;
             });
             if (ready[0]) {
@@ -100,10 +109,66 @@ public class UiGateInstrumentation extends Instrumentation {
             SystemClock.sleep(100L);
         }
         instrumentation.waitForIdleSync();
+        waitForDraw(instrumentation, activity);
+    }
+
+    private static void waitForDraw(Instrumentation instrumentation, Activity activity) {
+        final CountDownLatch drawn = new CountDownLatch(1);
+        final ViewTreeObserver[] observer = new ViewTreeObserver[1];
+        final ViewTreeObserver.OnDrawListener[] listener = new ViewTreeObserver.OnDrawListener[1];
+        instrumentation.runOnMainSync(() -> {
+            View decor = activity.getWindow().getDecorView();
+            observer[0] = decor.getViewTreeObserver();
+            listener[0] = () -> drawn.countDown();
+            observer[0].addOnDrawListener(listener[0]);
+            decor.invalidate();
+        });
+        long deadline = SystemClock.uptimeMillis() + 10000L;
+        while (SystemClock.uptimeMillis() < deadline && drawn.getCount() > 0) {
+            SystemClock.sleep(50L);
+        }
+        instrumentation.runOnMainSync(() -> {
+            if (observer[0] != null && observer[0].isAlive()) {
+                observer[0].removeOnDrawListener(listener[0]);
+            }
+        });
+        if (drawn.getCount() > 0) {
+            throw new IllegalStateException("activity did not draw within timeout");
+        }
+        for (int index = 0; index < 2; index++) {
+            final CountDownLatch frame = new CountDownLatch(1);
+            instrumentation.runOnMainSync(() -> Choreographer.getInstance()
+                    .postFrameCallback(frameTimeNanos -> frame.countDown()));
+            long frameDeadline = SystemClock.uptimeMillis() + 2000L;
+            while (SystemClock.uptimeMillis() < frameDeadline && frame.getCount() > 0) {
+                SystemClock.sleep(16L);
+            }
+            if (frame.getCount() > 0) {
+                throw new IllegalStateException("activity frame did not present within timeout");
+            }
+        }
+        instrumentation.waitForIdleSync();
     }
 
     private void waitForLayout(Activity activity) {
         waitForLayout(this, activity);
+    }
+
+    private static void captureScreenshot(Instrumentation instrumentation, String path)
+            throws Exception {
+        if (!path.matches("/data/local/tmp/[A-Za-z0-9_.-]+")) {
+            throw new IllegalArgumentException("invalid screenshot path");
+        }
+        // Let the window enter transition finish before freezing the frame.
+        SystemClock.sleep(500L);
+        ParcelFileDescriptor descriptor = instrumentation.getUiAutomation()
+                .executeShellCommand("screencap -p " + path);
+        try (ParcelFileDescriptor.AutoCloseInputStream input =
+                     new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
+            while (input.read() != -1) {
+                // Wait until screencap exits and closes the pipe.
+            }
+        }
     }
 
     private static void fillWindow(Activity activity, JSONObject window) throws JSONException {

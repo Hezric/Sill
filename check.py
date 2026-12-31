@@ -3,6 +3,7 @@
 # dependencies = []
 # ///
 """Offline source and Android resource checks. Run from the repository root."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import io
@@ -31,7 +32,8 @@ def run_emulator_suite() -> str:
     suite_path = ROOT / "tests/emulator/check.py"
     key = cache.fingerprint(
         "run-emulator",
-        files=(suite_path, ROOT / "tools/emulator.py", ROOT / "qa/emulator.json", ROOT / "DESIGN.md"),
+        files=(suite_path, ROOT / "tools/emulator.py", ROOT / "qa/emulator.json",
+               ROOT / "qa/project-name", ROOT / "DESIGN.md"),
     )
 
     def execute() -> str:
@@ -59,7 +61,8 @@ def run_ui_gate_suite() -> str:
     key = cache.fingerprint(
         "run-ui-gate",
         files=(suite_path, ROOT / "tools/ui_gate.py", ROOT / "tools/ui_lint.py",
-               ROOT / "tools/UiGateSigner.java", ROOT / "qa/emulator.json"),
+               ROOT / "tools/UiGateSigner.java", ROOT / "qa/emulator.json",
+               ROOT / "qa/project-name"),
         dirs=(ROOT / "tests/ui_gate/fixture", ROOT / "instrumentation"),
     )
 
@@ -78,8 +81,11 @@ def run_ui_gate_suite() -> str:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected-name")
+    args = parser.parse_args()
     tracked, all_files = policy.git_inventory(ROOT)
-    policy.sources(ROOT, files=all_files)
+    policy.sources(ROOT, files=all_files, expected_name=args.expected_name)
     policy.documents(ROOT, False, False, tracked=tracked)
     findings = ui_lint.lint_paths([ROOT / "res"])
     if findings:

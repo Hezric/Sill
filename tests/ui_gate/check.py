@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import struct
 import sys
 import tempfile
@@ -445,7 +446,8 @@ class RunLifecycleTest(unittest.TestCase):
         )
 
     def run_gate_with_mocks(self, args, events, packages, install_fail=None,
-                            cell_failure=False, env_events=None):
+                            cell_failure=False, env_events=None, identity_events=None,
+                            stop_failure=None):
         from contextlib import redirect_stderr, redirect_stdout
         from io import StringIO
         scenario = gate.load_scenario(args.scenario)
@@ -459,7 +461,8 @@ class RunLifecycleTest(unittest.TestCase):
             if command == "status":
                 return {"avd": "Sill", "serial": None}
             if command == "up":
-                return {"avd": "Sill", "serial": "emulator-5580", "reused": False}
+                return {"avd": "Sill", "serial": "emulator-5580", "reused": False,
+                        "pid": 4321, "port": 5580}
             if command == "down":
                 return ""
             raise AssertionError(command)
@@ -478,6 +481,17 @@ class RunLifecycleTest(unittest.TestCase):
                 raise RuntimeError("simulated cell failure")
             return "CLOSED"
 
+        def fake_stop(tools, spec_path, call_args, env=None, expected_name=None,
+                      identity=None):
+            events.append("stop")
+            if env_events is not None:
+                env_events.append(("stop", env, expected_name,
+                                   Path(env["ANDROID_AVD_HOME"]).is_dir()))
+            if identity_events is not None:
+                identity_events.append(identity)
+            if stop_failure:
+                raise RuntimeError(stop_failure)
+
         patches = [
             patch.object(gate, "discover_tools", return_value={"sdk": ROOT}),
             patch.object(gate, "create_debug_keystore"),
@@ -486,11 +500,7 @@ class RunLifecycleTest(unittest.TestCase):
             patch.object(gate, "list_installed_packages", return_value=set(packages)),
             patch.object(gate, "install_apk", side_effect=fake_install),
             patch.object(gate, "remove_installed_packages", side_effect=fake_remove),
-            patch.object(gate, "stop_avd", side_effect=lambda *a, env=None,
-                         expected_name=None, **k: events.append("stop") or (
-                             env_events.append(("stop", env, expected_name,
-                                                Path(env["ANDROID_AVD_HOME"]).is_dir()))
-                             if env_events is not None else None)),
+            patch.object(gate, "stop_avd", side_effect=fake_stop),
             patch.object(gate, "read_posture", side_effect=fake_read_posture),
         ]
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
@@ -553,6 +563,103 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertNotEqual(avd_home, Path.home() / ".android/avd")
             self.assertFalse(avd_home.exists())
 
+    def test_stop_timeout_preserves_temp_avd_and_reports_recovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events, env_events, identity_events = [], [], []
+            code, report = self.run_gate_with_mocks(
+                args, events, [], cell_failure=True, env_events=env_events,
+                identity_events=identity_events,
+                stop_failure="emulator did not stop within 90 seconds")
+            self.assertEqual(code, 1)
+            recovery = report["recovery"]
+            work = Path(recovery["path"])
+            try:
+                self.assertIn("temporary AVD preserved at", " ".join(report["errors"]))
+                self.assertEqual(recovery["serial"], "emulator-5580")
+                self.assertEqual(recovery["port"], 5580)
+                self.assertEqual(recovery["pid"], 4321)
+                self.assertTrue(work.exists())
+                self.assertTrue((work / "android-home" / "avd").is_dir())
+                self.assertEqual(identity_events[-1],
+                                 {"serial": "emulator-5580", "pid": 4321, "port": 5580})
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+
+    def test_startup_interruption_cleans_up_and_removes_temp_dir(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events, env_events, identity_events = [], [], []
+            code, report = self.run_gate_with_mocks(
+                args, events, [], install_fail="test-signed.apk",
+                env_events=env_events, identity_events=identity_events)
+            self.assertEqual(code, 1)
+            self.assertIn("stop", events)
+            self.assertEqual(identity_events,
+                             [{"serial": "emulator-5580", "pid": 4321, "port": 5580}])
+            avd_home = Path(env_events[0][1]["ANDROID_AVD_HOME"])
+            self.assertFalse(avd_home.parent.parent.exists())
+            self.assertNotIn("recovery", report)
+
+    def test_stop_avd_does_not_treat_offline_as_stopped(self):
+        calls = []
+
+        def fake_run(command, spec_path, tools, call_args, timeout=360,
+                     env=None, expected_name=None):
+            calls.append(command)
+            if command == "down":
+                raise RuntimeError("cannot confirm AVD Sill: emulator device state is "
+                                   "emulator-5580 offline")
+            if command == "status":
+                raise RuntimeError("cannot confirm AVD Sill: emulator device state is "
+                                   "emulator-5580 offline")
+            raise AssertionError(command)
+
+        clock = [0.0]
+
+        def tick():
+            clock[0] += 1.0
+            return clock[0]
+
+        with patch.object(gate, "run_emulator", side_effect=fake_run), \
+                patch.object(gate, "STOP_TIMEOUT", 2), \
+                patch.object(gate.time, "monotonic", side_effect=tick), \
+                patch.object(gate.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "offline"):
+                gate.stop_avd({}, ROOT / "spec.json", argparse.Namespace(),
+                              identity={"serial": "emulator-5580", "pid": None,
+                                        "port": 5580})
+        self.assertEqual(calls, ["down", "status"])
+
+    def test_stop_avd_waits_for_tracked_process(self):
+        calls = []
+
+        def fake_run(command, spec_path, tools, call_args, timeout=360,
+                     env=None, expected_name=None):
+            calls.append(command)
+            if command == "down":
+                return ""
+            if command == "status":
+                return {"avd": "Sill", "serial": None}
+            raise AssertionError(command)
+
+        clock = [0.0]
+
+        def tick():
+            clock[0] += 1.0
+            return clock[0]
+
+        with patch.object(gate, "run_emulator", side_effect=fake_run), \
+                patch.object(gate.emu, "process_alive", return_value=True), \
+                patch.object(gate, "STOP_TIMEOUT", 2), \
+                patch.object(gate.time, "monotonic", side_effect=tick), \
+                patch.object(gate.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "still running"):
+                gate.stop_avd({}, ROOT / "spec.json", argparse.Namespace(),
+                              identity={"serial": "emulator-5580", "pid": 4321,
+                                        "port": 5580})
+        self.assertEqual(calls, ["down"])
+
     def test_cleanup_removes_only_packages_installed_this_run(self):
         with tempfile.TemporaryDirectory() as folder:
             args = self.args(folder)
@@ -608,6 +715,33 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertEqual(calls, [("shell", "pm", "list", "packages"),
                                  ("shell", "pm", "list", "packages", "-u")])
 
+    def test_pull_captured_screenshot_cleans_remote_on_failure(self):
+        calls = []
+        rm_calls = []
+
+        def fake_adb(tools, serial, *parts, **kwargs):
+            calls.append(parts)
+            if parts[0] == "pull":
+                raise RuntimeError("pull failed")
+            return ""
+
+        def fake_run(command, **kwargs):
+            rm_calls.append(command)
+            return argparse.Namespace(returncode=0)
+
+        remote = "/data/local/tmp/sill-ui-gate-cover-light.png"
+        with patch.object(gate, "adb", side_effect=fake_adb), \
+                patch.object(gate.subprocess, "run", side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, "pull failed"):
+                gate.pull_captured_screenshot(
+                    {"adb": "adb"}, "emulator-5580", remote, Path("unused"))
+        self.assertEqual(calls[0], ("pull", remote, "unused"))
+        self.assertEqual(len(rm_calls), 1)
+        command = [str(part) for part in rm_calls[0]]
+        self.assertIn("rm", command)
+        self.assertIn("-f", command)
+        self.assertIn(remote, command)
+
     def test_screenshot_cleanup_runs_when_pull_fails(self):
         calls = []
         rm_calls = []
@@ -635,6 +769,44 @@ class RunLifecycleTest(unittest.TestCase):
 
 
 class GateHostTest(unittest.TestCase):
+    def test_renamed_checkout_uses_canonical_project_name(self):
+        import argparse
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        raw = json.loads((ROOT / "qa/emulator.json").read_text(encoding="utf8"))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "feature-one"
+            spec = root / "qa/emulator.json"
+            spec.parent.mkdir(parents=True)
+            (root / "qa/project-name").write_text("Demo\n", encoding="utf8")
+            app = Path(folder) / "app.apk"
+            test = Path(folder) / "test.apk"
+            app.write_bytes(b"app")
+            test.write_bytes(b"test")
+
+            def run(name):
+                spec.write_text(json.dumps(raw | {"name": name}), encoding="utf8")
+                out = Path(folder) / f"out-{name}"
+                args = argparse.Namespace(
+                    apk=app, test_apk=test, test_source=None,
+                    scenario=FIXTURE / "scenario.json", out_dir=out, spec=spec,
+                    sdk=None, cores=None, memory=None, port=None,
+                    allow_software_gpu=False)
+                with patch.object(gate, "discover_tools",
+                                  side_effect=RuntimeError("stop-after-spec")), \
+                        redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    code = gate.run_gate(args)
+                return code, json.loads((out / "report.json").read_text(encoding="utf8"))
+
+            code, report = run("Demo")
+            self.assertEqual(code, 1)
+            self.assertEqual(report["errors"], ["stop-after-spec"])
+            self.assertEqual(report["spec"]["name"], "Demo")
+            code, report = run("feature-one")
+            self.assertEqual(code, 1)
+            self.assertTrue(any("project name" in error for error in report["errors"]),
+                            report["errors"])
+
     def test_instrumentation_output(self):
         payload = {"ok": True, "window": {"screen_width_dp": 360}}
         output = ("INSTRUMENTATION_STATUS_CODE: -1\n"
