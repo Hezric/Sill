@@ -161,7 +161,7 @@ public final class AdaptiveScreen extends LinearLayout {
         close.setContentDescription(closeLabel);
         close.setImageResource(R.drawable.sill_close);
         close.setImageTintList(ColorStateList.valueOf(Expressive.color(c, R.color.sill_ink_variant)));
-        close.setBackground(Expressive.circleRipple(c, R.color.sill_surface_container_highest, 8));
+        close.setBackground(Expressive.circleRipple(c, 0, 8));
         close.setPadding(0, 0, 0, 0);
         header.addView(close, target, target);
         close.setOnClickListener(v -> dialog.dismiss());

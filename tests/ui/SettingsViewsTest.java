@@ -41,6 +41,18 @@ public final class SettingsViewsTest {
         assert circle.color == role;
     }
 
+    private static void transparentClose(View view) {
+        InsetDrawable background = (InsetDrawable) view.backgroundDrawable;
+        assert view.layoutParams.width == 48 && view.layoutParams.height == 48;
+        assert background.inset == 8;
+        RippleDrawable ripple = (RippleDrawable) background.child;
+        assert ripple.color == (0x20000000 | (R.color.sill_ink & 0xffffff));
+        assert ripple.content == null;
+        GradientDrawable mask = (GradientDrawable) ripple.mask;
+        assert mask.shape == 1;
+        assert mask.color == R.color.sill_ink;
+    }
+
     private static LinearLayout body(Dialog dialog) {
         assert dialog.showing && dialog.window.width == -1 && dialog.window.height == -1;
         assert !dialog.window.fits && !dialog.window.contrast;
@@ -63,7 +75,7 @@ public final class SettingsViewsTest {
         LinearLayout sheet = (LinearLayout) surface.getChildAt(0);
         View close = ((LinearLayout) sheet.getChildAt(0)).getChildAt(0);
         assert close.contentDescription.equals("Close");
-        neutral(close, 8, R.color.sill_surface_container_highest);
+        transparentClose(close);
         return (LinearLayout) sheet.getChildAt(1);
     }
 

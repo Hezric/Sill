@@ -300,8 +300,8 @@ def check_sheet_actions():
     check("setContentDescription(closeLabel)" in sheet and "setPaddingRelative(gap, 0, Expressive.dp(c, 10), 0)" in sheet,
           "sheet header ends 10dp beside the 48dp close target")
     check("R.drawable.sill_close" in sheet and
-          "circleRipple(c, R.color.sill_surface_container_highest, 8)" in sheet,
-          "8dp inset close circle leaves a 32dp circle in its 48dp target")
+          "close.setBackground(Expressive.circleRipple(c, 0, 8))" in sheet,
+          "transparent close shows only an 8dp inset 32dp circular ripple")
     check("list_selector_background" not in sheet and "selectableItemBackground" not in sheet
           and "gear.setBackground(Expressive.circleRipple" in sheet, "gear uses a neutral circular ripple")
     check("ValueAnimator.areAnimatorsEnabled()" in sheet and "gear.animate().rotation(" in sheet

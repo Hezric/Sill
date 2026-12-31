@@ -86,11 +86,14 @@ public final class Expressive {
         return new RippleDrawable(ColorStateList.valueOf((ink & 0xffffff) | 0x20000000), content, mask);
     }
 
-    static Drawable circleRipple(Context c, int role, int inset) {
+    static Drawable circleRipple(Context c, int fillColorRes, int inset) {
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(color(c, role == 0 ? R.color.sill_ink : role));
-        if (role == 0) return ripple(c, null, circle);
+        circle.setColor(color(c, fillColorRes == 0 ? R.color.sill_ink : fillColorRes));
+        if (fillColorRes == 0) {
+            Drawable transparent = ripple(c, null, circle);
+            return inset == 0 ? transparent : new InsetDrawable(transparent, dp(c, inset));
+        }
         return new InsetDrawable(ripple(c, circle, null), dp(c, inset));
     }
 
