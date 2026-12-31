@@ -30,7 +30,7 @@ public final class SettingsViewsTest {
         }
     }
 
-    private static void neutral(View view, int inset) {
+    private static void neutral(View view, int inset, int role) {
         InsetDrawable background = (InsetDrawable) view.backgroundDrawable;
         assert view.layoutParams.width == 48 && view.layoutParams.height == 48;
         assert background.inset == inset;
@@ -38,7 +38,7 @@ public final class SettingsViewsTest {
         assert ripple.color == (0x20000000 | (R.color.sill_ink & 0xffffff));
         GradientDrawable circle = (GradientDrawable) ripple.content;
         assert circle.shape == 1;
-        assert circle.color == (inset == 8 ? R.color.sill_tonal : R.color.sill_surface_container_highest);
+        assert circle.color == role;
     }
 
     private static LinearLayout body(Dialog dialog) {
@@ -63,7 +63,7 @@ public final class SettingsViewsTest {
         LinearLayout sheet = (LinearLayout) surface.getChildAt(0);
         View close = ((LinearLayout) sheet.getChildAt(0)).getChildAt(0);
         assert close.contentDescription.equals("Close");
-        neutral(close, 6);
+        neutral(close, 8, R.color.sill_surface_container_highest);
         return (LinearLayout) sheet.getChildAt(1);
     }
 
@@ -202,8 +202,8 @@ public final class SettingsViewsTest {
         Button minus = (Button) pill.getChildAt(0), plus = (Button) pill.getChildAt(2);
         TextView value = (TextView) pill.getChildAt(1);
         assert pill.backgroundDrawable == null;
-        neutral(minus, 8);
-        neutral(plus, 8);
+        neutral(minus, 8, R.color.sill_tonal);
+        neutral(plus, 8, R.color.sill_tonal);
         assert value.minWidth == 32 && value.textSize == 16;
         assert pill.getChildCount() == 3 && value.features.equals("tnum");
         assert minus.minWidth >= 48 && minus.minHeight >= 48 && plus.minWidth >= 48 && plus.minHeight >= 48;

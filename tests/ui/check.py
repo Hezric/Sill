@@ -298,8 +298,10 @@ def check_sheet_actions():
     check("header.addView(close, target, target)" in sheet and "target = Expressive.dp(c, 48)" in sheet,
           "close uses a square 48dp target")
     check("setContentDescription(closeLabel)" in sheet and "setPaddingRelative(gap, 0, Expressive.dp(c, 10), 0)" in sheet,
-          "centered close glyph aligns with the 16dp content edge")
-    check("R.drawable.sill_close" in sheet and "circleRipple" in sheet, "inset close circle")
+          "sheet header ends 10dp beside the 48dp close target")
+    check("R.drawable.sill_close" in sheet and
+          "circleRipple(c, R.color.sill_surface_container_highest, 8)" in sheet,
+          "8dp inset close circle leaves a 32dp circle in its 48dp target")
     check("list_selector_background" not in sheet and "selectableItemBackground" not in sheet
           and "gear.setBackground(Expressive.circleRipple" in sheet, "gear uses a neutral circular ripple")
     check("ValueAnimator.areAnimatorsEnabled()" in sheet and "gear.animate().rotation(" in sheet
