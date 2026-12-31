@@ -498,6 +498,11 @@ public final class Expressive {
 
     private static final class AboutDialog extends AlertDialog {
         Button repositoryButton;
+        LinearLayout sheet;
+
+        @Override public void cancel() {
+            AdaptiveScreen.slideOut(sheet, super::cancel);
+        }
 
         AboutDialog(Context c) {
             super(c, android.R.style.Theme_Material_NoActionBar);
@@ -524,7 +529,10 @@ public final class Expressive {
         sheet.setOrientation(LinearLayout.VERTICAL);
         Dialog dialog = legacy;
         if (legacy == null) dialog = AdaptiveScreen.makeSheet(sheet, null, close);
-        else AdaptiveScreen.configureSheet(legacy, sheet, null, close);
+        else {
+            legacy.sheet = sheet;
+            AdaptiveScreen.configureSheet(legacy, sheet, null, close);
+        }
 
         int gap = dp(c, 20), small = dp(c, 8);
         LinearLayout body = row(sheet);

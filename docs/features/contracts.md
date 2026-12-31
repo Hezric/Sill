@@ -49,9 +49,10 @@ Read isSplit() after layout. At 600dp the window divides into equal panes. In wi
 Activity-backed shells request the fastest same-resolution mode on attachment
 or resize. An absent display leaves the window unchanged. settingsAction()
 pairs a compact gear with a wide heading. openPanel() presents an independent
-scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp close glyph in a 48 dp target with a transparent resting state; press or focus reveals only a 32 dp circular ripple.
+scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp downward chevron in a 48 dp target with a transparent resting state; press or focus reveals only a 32 dp circular ripple.
 All sheets, including About, fill the window width below 600dp. At 600dp
 and above they occupy the trailing half (right in LTR, left in RTL).
+Animate the entire rounded scroll container, including its header, from the bottom on entry and back down on user dismissal. Skip motion when animators are disabled.
 Tap the dimmed backdrop or the close control to dismiss a sheet.
 Sheets extend to the bottom of the window. The scrolling surface reserves
 the bottom bar inset or 16dp inside its square base, whichever is larger.

@@ -310,6 +310,9 @@ def check_sheet_actions():
           and "window.setNavigationBarContrastEnforced(false)" in sheet
           and "window.setNavigationBarColor(Color.TRANSPARENT)" in sheet
           and "window.setStatusBarColor(Color.TRANSPARENT)" in sheet, "transparent edge-to-edge sheet")
+    check("card.setTranslationY(card.getHeight())" in sheet and "card.animate().translationY(0)" in sheet
+          and "sheet.animate()" not in sheet and "window.setWindowAnimations(0)" in sheet
+          and "slideOut(sheet" in sheet, "animate the painted card as a unit")
     glyph = ET.parse(ROOT / "res/drawable/sill_close.xml").getroot()
     check(attr(glyph, "width") == "20dp" and attr(child(glyph, "path"), "strokeLineCap") == "round",
           "round line cap on the 20dp close glyph")
