@@ -175,6 +175,21 @@ def git_inventory(root):
     return tracked, all_files
 
 
+def check_emulator(root):
+    spec = Path(root) / "qa/emulator.json"
+    if not spec.is_file():
+        return
+    tools = Path(__file__).resolve().parent
+    if str(tools) not in sys.path:
+        sys.path.insert(0, str(tools))
+    import emulator as emulator_tool
+    try:
+        data = json.loads(spec.read_text(encoding="utf8"), object_pairs_hook=emulator_tool.unique)
+        emulator_tool.validate(data, expected_name=Path(root).resolve().name)
+    except (OSError, ValueError) as error:
+        require(False, "emulator-name", f"{spec}: {error}")
+
+
 def documents(root, package, private, library=False, *, tracked=None):
     root = root.resolve()
     pair = "readme-bilingual-pair"
@@ -471,6 +486,7 @@ def red_lines(text):
 
 def sources(root, *, files=None):
     bilingual(root)
+    check_emulator(root)
     if root.resolve() == SILL:
         red_lines((root / "AGENTS.md").read_text(encoding="utf8"))
     if files is None:

@@ -121,14 +121,14 @@ def load_scenario(path):
     return validate_scenario(data)
 
 
-def load_spec(path):
+def load_spec(path, expected_name=None):
     raw = json.loads(Path(path).read_text(encoding="utf8"), object_pairs_hook=unique_pairs)
-    emu.validate(raw)
+    emu.validate(raw, expected_name=expected_name)
     return raw
 
 
-def derived_spec(raw):
-    emu.validate(raw)
+def derived_spec(raw, expected_name=None):
+    emu.validate(raw, expected_name=expected_name)
     spec = json.loads(json.dumps(raw))
     spec["provisions"] = []
     settings = dict(spec.get("settings", {}))
@@ -137,7 +137,7 @@ def derived_spec(raw):
         spec["settings"] = settings
     else:
         spec.pop("settings", None)
-    emu.validate(spec)
+    emu.validate(spec, expected_name=expected_name)
     return spec
 
 
@@ -597,10 +597,12 @@ def compose_matrix(cells, images, destination):
     }
 
 
-def run_emulator(command, spec_path, tools, args, timeout=360):
+def run_emulator(command, spec_path, tools, args, timeout=360, env=None, expected_name=None):
     command_line = [sys.executable, str(EMULATOR), command, str(spec_path)]
     if command != "validate":
         command_line.extend(["--sdk", str(tools["sdk"])])
+    if expected_name is not None:
+        command_line.extend(["--expected-name", str(expected_name)])
     if command == "up":
         if args.allow_software_gpu:
             command_line.append("--allow-software-gpu")
@@ -612,7 +614,7 @@ def run_emulator(command, spec_path, tools, args, timeout=360):
     elif command == "status":
         command_line.append("--json")
     result = subprocess.run([str(part) for part in command_line], capture_output=True,
-                            text=True, encoding="utf8", errors="replace", timeout=timeout)
+                            text=True, encoding="utf8", errors="replace", timeout=timeout, env=env)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"emulator.py {command} failed: {detail}")
@@ -632,8 +634,9 @@ def adb(tools, serial, *parts, timeout=60, binary=False):
     return result.stdout.decode("utf8", errors="replace").replace("\r\n", "\n").strip()
 
 
-def start_avd(tools, spec_path, args):
-    result = run_emulator("up", spec_path, tools, args, timeout=420)
+def start_avd(tools, spec_path, args, env=None, expected_name=None):
+    result = run_emulator("up", spec_path, tools, args, timeout=420,
+                          env=env, expected_name=expected_name)
     if result.get("reused"):
         raise GateError("AVD became active during gate startup; refusing to reuse it")
     if not result.get("serial"):
@@ -641,17 +644,19 @@ def start_avd(tools, spec_path, args):
     return result["serial"]
 
 
-def stop_avd(tools, spec_path, args):
+def stop_avd(tools, spec_path, args, env=None, expected_name=None):
     errors = []
     try:
-        run_emulator("down", spec_path, tools, args, timeout=60)
+        run_emulator("down", spec_path, tools, args, timeout=60,
+                     env=env, expected_name=expected_name)
     except Exception as error:
         errors.append(str(error))
     deadline = time.monotonic() + 90
     stopped = False
     while time.monotonic() < deadline:
         try:
-            status = run_emulator("status", spec_path, tools, args, timeout=30)
+            status = run_emulator("status", spec_path, tools, args, timeout=30,
+                                  env=env, expected_name=expected_name)
             if not status.get("serial"):
                 stopped = True
                 break
@@ -1023,27 +1028,35 @@ def run_gate_inner(args, scenario, report, out_dir):
         installed = []
         primary_error = None
         cleanup_errors = []
+        expected_name = getattr(args, "expected_name", None) or emu.expected_project_name(args.spec)
+        android_home = work / "android-home"
+        avd_home = android_home / "avd"
+        avd_home.mkdir(parents=True)
+        gate_env = os.environ.copy()
+        gate_env["ANDROID_AVD_HOME"] = str(avd_home)
+        gate_env["ANDROID_EMULATOR_HOME"] = str(android_home)
+        gate_env["ANDROID_USER_HOME"] = str(android_home)
         try:
-            tools = discover_tools(args)
-            raw_spec = load_spec(args.spec)
-            spec = derived_spec(raw_spec)
+            raw_spec = load_spec(args.spec, expected_name)
+            spec = derived_spec(raw_spec, expected_name)
             cells = cell_specs(spec)
             report["spec"] = {
                 "name": spec["name"],
                 "display": spec["display"],
                 "system_image": spec["system_image"],
             }
+            tools = discover_tools(args)
             temp_spec = work / "emulator.json"
             temp_spec.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf8", newline="\n")
 
             app_copy = work / "app-unsigned.apk"
             shutil.copyfile(args.apk, app_copy)
             report["app_apk_sha256"] = sha256_file(args.apk)
-            status = run_emulator("status", temp_spec, tools, args, timeout=60)
+            status = run_emulator("status", temp_spec, tools, args, timeout=60,
+                                  env=gate_env, expected_name=expected_name)
             if status.get("serial"):
                 raise GateError(f"AVD {status.get('avd')} is already running on "
                                 f"{status['serial']}; stop it before running the gate")
-
             passphrase = secrets.token_hex(16)
             alias = "ui-gate"
             key = work / "qa-signing-key"
@@ -1065,7 +1078,7 @@ def run_gate_inner(args, scenario, report, out_dir):
             test_signed = work / "test-signed.apk"
             sign_apk(tools, test_unsigned, test_signed, key, alias, passphrase)
 
-            serial = start_avd(tools, temp_spec, args)
+            serial = start_avd(tools, temp_spec, args, env=gate_env, expected_name=expected_name)
             started = True
             ensure_packages_absent(list_installed_packages(tools, serial), scenario)
             install_apk(tools, serial, app_signed)
@@ -1081,7 +1094,8 @@ def run_gate_inner(args, scenario, report, out_dir):
                     action = "unfold" if desired_posture == "OPENED" else "fold"
                     adb(tools, serial, "emu", action)
                     wait_for_posture(tools, serial, spec["display"], desired_posture)
-                run_emulator("up", temp_spec, tools, args, timeout=240)
+                run_emulator("up", temp_spec, tools, args, timeout=240,
+                             env=gate_env, expected_name=expected_name)
                 state_name, state_size = read_device_state(tools, serial, spec["display"])
                 set_night(tools, serial, cell["night"])
                 result = run_instrumentation(
@@ -1154,7 +1168,8 @@ def run_gate_inner(args, scenario, report, out_dir):
                         cleanup_errors.append(f"package cleanup failed: {error}")
                 try:
                     if tools_for_cleanup is not None and spec_for_cleanup is not None:
-                        stop_avd(tools_for_cleanup, spec_for_cleanup, args)
+                        stop_avd(tools_for_cleanup, spec_for_cleanup, args,
+                                 env=gate_env, expected_name=expected_name)
                 except Exception as error:
                     cleanup_errors.append(f"emulator cleanup failed: {error}")
         if cleanup_errors:
@@ -1236,6 +1251,7 @@ def build_parser():
     parser.add_argument("--memory", type=int)
     parser.add_argument("--port", type=int)
     parser.add_argument("--allow-software-gpu", action="store_true")
+    parser.add_argument("--expected-name")
     return parser
 
 

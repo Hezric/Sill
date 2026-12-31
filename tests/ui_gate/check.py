@@ -128,6 +128,16 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual([cell["width_dp"] for cell in cells], [360, 360, 680, 680])
         self.assertEqual([cell["width_px"] for cell in cells], [1080, 1080, 2040, 2040])
         self.assertEqual([cell["height_px"] for cell in cells], [2520] * 4)
+        with self.assertRaisesRegex(ValueError, "project name"):
+            gate.derived_spec(raw | {"name": "SillQA"})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Demo"
+            spec = root / "qa/emulator.json"
+            spec.parent.mkdir(parents=True)
+            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
+            self.assertEqual(gate.load_spec(spec, "Demo")["name"], "Demo")
+            with self.assertRaisesRegex(ValueError, "project name"):
+                gate.load_spec(spec, "DemoQA")
 
 
 class LintTest(unittest.TestCase):
@@ -435,17 +445,21 @@ class RunLifecycleTest(unittest.TestCase):
         )
 
     def run_gate_with_mocks(self, args, events, packages, install_fail=None,
-                            cell_failure=False):
+                            cell_failure=False, env_events=None):
         from contextlib import redirect_stderr, redirect_stdout
         from io import StringIO
         scenario = gate.load_scenario(args.scenario)
 
-        def fake_emulator(command, spec_path, tools, call_args, timeout=360):
+        def fake_emulator(command, spec_path, tools, call_args, timeout=360,
+                          env=None, expected_name=None):
             events.append(f"emulator:{command}")
+            if env_events is not None:
+                env_events.append((f"emulator:{command}", env, expected_name,
+                                   Path(env["ANDROID_AVD_HOME"]).is_dir()))
             if command == "status":
-                return {"avd": "SillQA", "serial": None}
+                return {"avd": "Sill", "serial": None}
             if command == "up":
-                return {"avd": "SillQA", "serial": "emulator-5580", "reused": False}
+                return {"avd": "Sill", "serial": "emulator-5580", "reused": False}
             if command == "down":
                 return ""
             raise AssertionError(command)
@@ -472,7 +486,11 @@ class RunLifecycleTest(unittest.TestCase):
             patch.object(gate, "list_installed_packages", return_value=set(packages)),
             patch.object(gate, "install_apk", side_effect=fake_install),
             patch.object(gate, "remove_installed_packages", side_effect=fake_remove),
-            patch.object(gate, "stop_avd", side_effect=lambda *a, **k: events.append("stop")),
+            patch.object(gate, "stop_avd", side_effect=lambda *a, env=None,
+                         expected_name=None, **k: events.append("stop") or (
+                             env_events.append(("stop", env, expected_name,
+                                                Path(env["ANDROID_AVD_HOME"]).is_dir()))
+                             if env_events is not None else None)),
             patch.object(gate, "read_posture", side_effect=fake_read_posture),
         ]
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
@@ -512,6 +530,28 @@ class RunLifecycleTest(unittest.TestCase):
                                 for error in report["errors"]), report["errors"])
             self.assertFalse(any(event.startswith("install:") for event in events))
             self.assertFalse(any(event.startswith("remove:") for event in events))
+
+    def test_gate_uses_isolated_temporary_avd_home(self):
+        with tempfile.TemporaryDirectory() as folder:
+            args = self.args(folder)
+            events, env_events = [], []
+            code, report = self.run_gate_with_mocks(
+                args, events, [], cell_failure=True, env_events=env_events)
+            self.assertEqual(code, 1)
+            self.assertIn("emulator:status", [event[0] for event in env_events])
+            self.assertIn("stop", [event[0] for event in env_events])
+            self.assertTrue(all(exists for _, _, _, exists in env_events))
+            self.assertTrue(all(expected_name == ROOT.name
+                                for _, _, expected_name, _ in env_events))
+            homes = {event[1]["ANDROID_AVD_HOME"] for event in env_events}
+            self.assertEqual(len(homes), 1)
+            avd_home = Path(next(iter(homes)))
+            self.assertEqual(avd_home.name, "avd")
+            self.assertIn("sill-ui-gate-", str(avd_home))
+            self.assertEqual(Path(env_events[0][1]["ANDROID_USER_HOME"]), avd_home.parent)
+            self.assertEqual(Path(env_events[0][1]["ANDROID_EMULATOR_HOME"]), avd_home.parent)
+            self.assertNotEqual(avd_home, Path.home() / ".android/avd")
+            self.assertFalse(avd_home.exists())
 
     def test_cleanup_removes_only_packages_installed_this_run(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -642,14 +682,18 @@ class GateHostTest(unittest.TestCase):
         from unittest.mock import patch
         tools = {"sdk": ROOT / "sdk", "adb": ROOT / "sdk/adb"}
         args = argparse.Namespace(allow_software_gpu=True, cores=4, memory=4096, port=5580)
+        env = {"ANDROID_AVD_HOME": "avd-home"}
         with patch.object(gate.subprocess, "run") as run:
             run.return_value = argparse.Namespace(returncode=0, stdout="{}", stderr="")
-            gate.run_emulator("up", ROOT / "spec.json", tools, args)
+            gate.run_emulator("up", ROOT / "spec.json", tools, args,
+                              env=env, expected_name="Demo")
             command = run.call_args.args[0]
             self.assertIn("--allow-software-gpu", command)
             self.assertIn("--sdk", command)
             self.assertIn("--port", command)
             self.assertIn("--json", command)
+            self.assertEqual(command[command.index("--expected-name") + 1], "Demo")
+            self.assertEqual(run.call_args.kwargs["env"], env)
 
 
 class CompilationTest(unittest.TestCase):

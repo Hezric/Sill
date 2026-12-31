@@ -48,6 +48,24 @@ class EmulatorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             em.validate(self.spec, other)
 
+    def test_name_matches_project(self):
+        self.assertEqual(self.spec["name"], "Sill")
+        for bad in ("SillQA", "SillUI", "Sill_UI", "Sill-Fold7", "sill"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "project name"):
+                em.validate(self.spec | {"name": bad})
+        for bad in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
+            with self.subTest(expected=bad), self.assertRaisesRegex(ValueError, "project name"):
+                em.validate(self.spec | {"name": bad}, expected_name=bad)
+        em.validate(self.spec | {"name": "Demo"}, expected_name="Demo")
+        with self.assertRaisesRegex(ValueError, "project name"):
+            em.validate(self.spec | {"name": "DemoQA"}, expected_name="Demo")
+        with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC),
+                                         "--expected-name", "Sill"]):
+            em.main()
+        with patch.object(sys, "argv", ["emulator.py", "validate", str(SPEC),
+                                         "--expected-name", "Demo"]), self.assertRaises(SystemExit):
+            em.main()
+
     def test_untrusted_fields(self):
         for key, value in [("schema_version", True), ("name", "../demo"), ("name", "a b"),
                            ("system_image", "bad&cmd"), ("gpu", "auto"), ("extra", 1),
@@ -94,7 +112,7 @@ class EmulatorTest(unittest.TestCase):
     def test_status_windows_line_endings(self):
         serial = "emulator-5580"
         outputs = ["List of devices attached\n" + serial + "\tdevice",
-                   "SillQA\nOK", "GLES: Google, Test GPU, OpenGL ES 3.2", "123 456"]
+                   "Sill\nOK", "GLES: Google, Test GPU, OpenGL ES 3.2", "123 456"]
         script = "import sys; sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]))"
         for ending in (b"\n", b"\r\n", b"\r\r\n"):
             with self.subTest(ending=ending):
@@ -109,7 +127,7 @@ class EmulatorTest(unittest.TestCase):
                         return em.run("adb", *parts)
 
                 result = em.operate(self.spec, Mock(command="status"), self.root, adb)
-                self.assertEqual(result, {"avd": "SillQA", "serial": serial,
+                self.assertEqual(result, {"avd": "Sill", "serial": serial,
                                           "gpu_renderer": "Test GPU", "shizuku_running": True})
                 path = "/data/app/~~abc==/moe.shizuku.privileged.api-123=="
                 data = ("package:" + path + "/base.apk").encode() + ending + ending
@@ -143,8 +161,8 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual("libshizuku.so" in str(shell.call_args_list), not live)
 
     def test_boot_failure(self):
-        adb = Mock(side_effect=["", "emulator-5580 device", "SillQA\nOK",
-                                RuntimeError("disconnected"), "SillQA\nOK", "OK"])
+        adb = Mock(side_effect=["", "emulator-5580 device", "Sill\nOK",
+                                RuntimeError("disconnected"), "Sill\nOK", "OK"])
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False)
         with patch.object(em, "configure"), patch.object(em, "tool"), patch.object(em, "avd_dir"), \
@@ -160,7 +178,7 @@ class EmulatorTest(unittest.TestCase):
         for port, error in ((5582, "port"), (5580, "image"), (5580, "display")):
             image = "system-images/android-35/google_apis/x86_64" if error == "display" else "wrong"
             (self.root / "config.ini").write_text("image.sysdir.1=" + image + "\nhw.device.name=pixel_fold")
-            adb = Mock(side_effect=[f"emulator-{port} device", "SillQA\nOK"])
+            adb = Mock(side_effect=[f"emulator-{port} device", "Sill\nOK"])
             with patch.object(em, "avd_dir", return_value=self.root), self.assertRaisesRegex(ValueError, error):
                 em.operate(self.spec, args, self.root, adb)
             self.assertEqual(adb.call_count, 2)
@@ -171,7 +189,7 @@ class EmulatorTest(unittest.TestCase):
                                "hw.sensor.hinge.resizable.config": "1"})
         for values in ({}, {"hw.device.name": "other"}, {"hw.sensor.hinge": "yes"},
                        {"hw.device.name": "pixel_fold", "hw.sensor.hinge.resizable.config": "2"}):
-            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "new name"):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "recreate"):
                 em.check_fold_profile(values)
         (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
         image = self.root.joinpath(*self.spec["system_image"].split(";"))
@@ -182,7 +200,7 @@ class EmulatorTest(unittest.TestCase):
                     "hw.sensor.hinge.resizable.ranges=custom", "hw.sensor.hinge=yes"):
             original = "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n" + old
             config.write_text(original)
-            with self.assertRaisesRegex(ValueError, "new name"):
+            with self.assertRaisesRegex(ValueError, "recreate"):
                 em.configure(self.root, self.spec, self.root, 4, 4096, "host")
             self.assertEqual(config.read_text(), original)
 
@@ -196,7 +214,7 @@ class EmulatorTest(unittest.TestCase):
                 "DeviceState{identifier=0, name='CLOSED'}, DeviceState{identifier=2, name='OPENED'},"
                 "DeviceState{identifier=3, name='OPENED'}",
                 "DeviceState{identifier=0, name='CLOSED'}"):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "new name"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "recreate"):
                 em.check_fold_states(bad)
 
     def test_device_posture(self):
@@ -243,7 +261,7 @@ class EmulatorTest(unittest.TestCase):
     def test_up_runtime_gates(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=True, apk=None)
-        directory = self.root / "SillQA.avd"
+        directory = self.root / "Sill.avd"
         directory.mkdir()
         geometry = em.geometry(self.spec)
         (directory / "config.ini").write_text(
@@ -253,7 +271,7 @@ class EmulatorTest(unittest.TestCase):
         spec = self.spec | {"provisions": [], "settings": {}}
         for state, size in ((("0", "CLOSED"), "1080x2520"), (("2", "OPENED"), "2040x2520")):
             adb = Mock(side_effect=[
-                serial + " device", "SillQA\nOK", "1", "SillQA\nOK",
+                serial + " device", "Sill\nOK", "1", "Sill\nOK",
                 "GLES: Google, Test GPU, OpenGL ES 3.2",
                 panel("1", "2040 x 2520", "OFF") + panel("2", "1080 x 2520", "ON"),
                 STATES, state[0], "Physical size: " + size, ""])
@@ -262,7 +280,7 @@ class EmulatorTest(unittest.TestCase):
             self.assertEqual(result["serial"], serial)
             self.assertTrue(result["reused"])
         adb = Mock(side_effect=[
-            serial + " device", "SillQA\nOK", "1", "SillQA\nOK",
+            serial + " device", "Sill\nOK", "1", "Sill\nOK",
             "GLES: Google, Test GPU, OpenGL ES 3.2",
             panel("1", "2040 x 2520", "ON") + panel("2", "1080 x 2520", "ON")])
         with patch.object(em, "avd_dir", return_value=directory), \
@@ -273,7 +291,7 @@ class EmulatorTest(unittest.TestCase):
     def test_launch_and_reuse(self):
         args = Mock(command="up", cores=4, memory=4096, port=5580, window=False,
                     allow_software_gpu=False, apk=None)
-        directory = self.root / "SillQA.avd"
+        directory = self.root / "Sill.avd"
         directory.mkdir()
         (self.root / "cmdline-tools/latest/bin").mkdir(parents=True)
         image = self.root.joinpath(*self.spec["system_image"].split(";"))
@@ -288,8 +306,8 @@ class EmulatorTest(unittest.TestCase):
                 patch.object(em.subprocess, "Popen") as launch:
             launch.return_value.poll.return_value = None
             for reuse in (False, True):
-                adb = Mock(side_effect=([] if reuse else [""]) + [serial + " device", "SillQA\nOK",
-                           "1", "SillQA\nOK", "GLES: Google, SwiftShader, ES", "SillQA\nOK", "OK"])
+                adb = Mock(side_effect=([] if reuse else [""]) + [serial + " device", "Sill\nOK",
+                           "1", "Sill\nOK", "GLES: Google, SwiftShader, ES", "Sill\nOK", "OK"])
                 with self.assertRaisesRegex(ValueError, "software GPU"):
                     em.operate(spec, args, self.root, adb)
                 self.assertEqual("kill" in str(adb.call_args_list), not reuse)

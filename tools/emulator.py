@@ -18,6 +18,8 @@ import urllib.request
 
 PACKAGE = "moe.shizuku.privileged.api"
 SCALES = {"window_animation_scale", "transition_animation_scale", "animator_duration_scale"}
+NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+SUFFIX_PATTERN = re.compile(r"(?i)(?:qa|ui|fold[\w-]*)$")
 
 
 def require(ok, message):
@@ -40,12 +42,31 @@ def matches(pattern, value):
     return isinstance(value, str) and re.fullmatch(pattern, value)
 
 
-def validate(spec, design=None):
+def expected_project_name(spec_path=None):
+    if spec_path is not None:
+        candidate = Path(spec_path).resolve()
+        if candidate.name == "emulator.json" and candidate.parent.name == "qa":
+            return candidate.parents[1].name
+    return Path.cwd().resolve().name
+
+
+def validate_name(name, expected_name):
+    require(matches(NAME_PATTERN, expected_name),
+            f"invalid project name for AVD: {expected_name!r}")
+    require(name == expected_name,
+            f"AVD name {name!r} must exactly match project name {expected_name!r}")
+    require(not SUFFIX_PATTERN.search(name),
+            f"AVD name {name!r} must use the project name without a QA/UI/Fold suffix")
+
+
+def validate(spec, design=None, expected_name=None):
     fields(spec, ("schema_version", "name", "system_image", "display", "resources"),
            ("gpu", "settings", "provisions"))
     version = spec["schema_version"]
     require(type(version) is int and version == 1, "expected schema_version 1")
-    require(matches(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", spec["name"]), "invalid AVD name")
+    require(matches(NAME_PATTERN, spec["name"]), "invalid AVD name")
+    validate_name(spec["name"],
+                  expected_name if expected_name is not None else expected_project_name())
     require(matches(r"system-images;android-[1-9][0-9]*;[a-z0-9_]+;(x86_64|arm64-v8a)",
                     spec["system_image"]), "invalid system_image")
     require(spec.get("gpu", "hardware-required") == "hardware-required", "invalid gpu policy")
@@ -119,7 +140,7 @@ def image_config(config, image):
     relative = Path(*image.split(";"))
     values = read_ini(config)
     require(values.get("image.sysdir.1", "").replace("\\", "/").rstrip("/") == relative.as_posix(),
-            "AVD image differs; choose a new name")
+            "AVD image differs; delete and recreate the AVD")
     return values
 
 
@@ -146,9 +167,9 @@ def check_fold_profile(values):
     for key, value in values.items():
         if key.startswith("hw.sensor.hinge.resizable."):
             require(key == "hw.sensor.hinge.resizable.config" and value == "1",
-                    "conflicting resizable hinge profile; choose a new name")
+                    "conflicting resizable hinge profile; delete and recreate the AVD")
     require(values.get("hw.device.name") == "pixel_fold",
-            "incompatible foldable profile; choose a new name")
+            "incompatible foldable profile; delete and recreate the AVD")
 
 
 def fold_state_pairs(output):
@@ -160,11 +181,11 @@ def check_fold_states(output):
     pairs = fold_state_pairs(output)
     states = dict(pairs)
     require(len(pairs) == len(states),
-            "ambiguous API 35 fold state map; choose a new name")
+            "ambiguous API 35 fold state map; delete and recreate the AVD")
     require(states.get("0") == "CLOSED" and states.get("2") == "OPENED"
             and list(states.values()).count("CLOSED") == 1
             and list(states.values()).count("OPENED") == 1,
-            "incompatible API 35 fold states; choose a new name")
+            "incompatible API 35 fold states; delete and recreate the AVD")
     return states
 
 
@@ -459,6 +480,7 @@ def main():
     for name in ("validate", "up", "status", "down"):
         sub = commands.add_parser(name)
         sub.add_argument("spec", type=Path)
+        sub.add_argument("--expected-name")
         if name == "validate":
             sub.add_argument("--design-md", type=Path)
             continue
@@ -475,7 +497,8 @@ def main():
     args = parser.parse_args()
     try:
         spec = json.loads(args.spec.read_text(encoding="utf8"), object_pairs_hook=unique)
-        validate(spec, getattr(args, "design_md", None))
+        expected_name = args.expected_name or expected_project_name(args.spec)
+        validate(spec, getattr(args, "design_md", None), expected_name)
         if args.command == "validate":
             print("Valid:", spec["name"])
             return

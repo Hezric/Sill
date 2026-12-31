@@ -128,9 +128,16 @@ geometry assertions, including complete per-anchor and per-overlap evidence. It 
 the requested output directory outside Git. The delivered app APK receives
 no probe code or extra permission, and its original bytes stay unchanged.
 Software-only CI uses `--allow-software-gpu` with the same
-`qa/emulator.json` profile. The runner refuses an AVD that already contains
-the target or test package instead of uninstalling existing data, and removes
-only packages installed by that run before shutting down the AVD it started.
+`qa/emulator.json` profile. The declarative AVD `name` must exactly match the
+project/repository name; suffix variants such as `QA`, `UI`, `_UI`, or
+`-Fold*` fail closed in the emulator validator and in
+`product_policy.py --sources`. The runner gives `emulator.py`, `avdmanager`,
+and the emulator an isolated temporary `ANDROID_AVD_HOME` (with matching user
+and emulator homes), never reads or writes `~/.android/avd`, and gracefully
+stops and confirms shutdown before deleting the temporary AVD directory on
+success or failure. It refuses a booted AVD that already contains the target
+or test package instead of uninstalling existing data, and removes only
+packages installed by that run before shutting down the AVD it started.
 [ui_lint.py](../../tools/ui_lint.py) rejects
 horizontal `LinearLayout` layouts that mix a `match_parent` child with a
 positive-`weight` sibling. See [the emulator guide](../emulator.md) for the

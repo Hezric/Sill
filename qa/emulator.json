@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "SillQA",
+  "name": "Sill",
   "system_image": "system-images;android-35;google_apis;x86_64",
   "display": {
     "width": 2040, "height": 2520, "density": 480,

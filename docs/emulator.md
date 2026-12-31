@@ -12,15 +12,20 @@ python tools/emulator.py status qa/emulator.json --json
 python tools/emulator.py down qa/emulator.json
 ```
 
-In a consuming checkout, copy the [example](../qa/emulator.json), choose
-a dedicated AVD name and invoke `vendor/sill/tools/emulator.py` with your
-spec. The [validator](../tools/emulator.py) defines version 1. Unknown
-fields and duplicate keys fail. Validation is offline.
+In a consuming checkout, copy the [example](../qa/emulator.json), set
+`name` to the consuming project/repository name exactly, and invoke
+`vendor/sill/tools/emulator.py` with your spec. The [validator](../tools/emulator.py)
+defines version 1. Unknown fields and duplicate keys fail. Validation is offline.
 
 - `name` uses ASCII letters, digits, underscores and hyphens, starting with
-  a letter or digit. Use a unique name per image and serialize operations.
-  `system_image` is the SDK package ID. Select an ABI compatible with the
-  host (use `arm64-v8a` on Apple silicon). Missing images download on first use.
+  a letter or digit, and must exactly match the project root/repository name.
+  Suffixes such as `QA`, `UI`, `_UI`, or `-Fold*` are rejected; keep one
+  declared AVD per project and serialize operations. Infer the name from the
+  checkout root or pass `--expected-name NAME` when it differs from the
+  canonical project name. `product_policy.py --sources` enforces the same
+  check fail-closed for consumers. `system_image` is the SDK package ID.
+  Select an ABI compatible with the host (use `arm64-v8a` on Apple silicon).
+  Missing images download on first use.
 - `display` gives the open pixel width and height, shared DPI and a folded
   rectangle starting at the top left. Width in dp equals pixels × 160 / DPI.
   `--design-md` checks both widths against [QA widths](../DESIGN.md#look-and-feel).
@@ -45,9 +50,9 @@ fields and duplicate keys fail. Validation is offline.
 
 The SDK's `pixel_fold` hardware profile creates two physical displays on the
 API 35 example image. A generic hinge can report CLOSED while the application
-still occupies the inner display. Choose a new AVD name when migrating an
-older hinge profile. Changing the hardware name alone can leave a stale
-guest state map with both panels active. Configuration checks reject a
+still occupies the inner display. Delete and recreate the project AVD when
+migrating an older hinge profile. Changing the hardware name alone can leave
+a stale guest state map with both panels active. Configuration checks reject a
 conflicting `hw.device.name` and `hw.sensor.hinge.resizable.*` keys; only the
 SDK default `hw.sensor.hinge.resizable.config=1` is accepted. On API 35, `up`
 checks the supported state map maps `CLOSED=0` and `OPENED=2` and requires the
@@ -103,9 +108,10 @@ python tools/ui_gate.py \
 ```
 
 Use `--test-apk build/test-unsigned.apk` instead of `--test-source` when the
-test APK is already built. `--sdk`, `--cores`, `--memory`, and `--port` pass
-through to the emulator tool. Software-only CI adds `--allow-software-gpu`;
-local runs use hardware GPU acceleration by default. The scenario's
+test APK is already built. `--sdk`, `--cores`, `--memory`, `--port`, and
+`--expected-name` pass through to the emulator tool. Software-only CI adds
+`--allow-software-gpu`; local runs use hardware GPU acceleration by default.
+The scenario's
 `target_package`, `test_package`, `instrumentation`, `activity`, `anchors`,
 and `non_overlapping` fields are validated strictly. Text anchors require
 `max_lines`; `text` is an optional exact expected label, and `allow_ellipsis`
@@ -128,12 +134,17 @@ wrong theme, blank image, or geometry failure exits nonzero. Success writes
 per-cell PNGs, `app-ui-matrix.png` with labelled cells, and `report.json` to
 `--out-dir`; keep those artifacts outside Git.
 
-Before installing, the runner lists active and retained packages on the booted
-AVD and fails closed if either the scenario target package or test package is
-already present, leaving existing app data untouched; use a clean or dedicated
-AVD. Packages installed by this run are uninstalled in the finalizer before
-the AVD it started is shut down, and temporary state is removed on both
-success and failure.
+The runner creates an isolated temporary `ANDROID_AVD_HOME` (with matching
+isolated Android user and emulator homes) inside its temporary work
+directory and passes that environment to `emulator.py`, `avdmanager`, and the
+emulator process. The AVD is created and booted there, so the user's global
+`~/.android/avd` is never read or modified and no `*QA` or `*_UI` ghost AVDs
+are created. In its finalizer, the runner gracefully stops the AVD, confirms
+it is offline, and only then removes the temporary directory on both success
+and failure. It still lists active and retained packages on the booted AVD
+and fails closed if either the scenario target package or test package is
+already present, leaving existing app data untouched. Packages installed by
+this run are uninstalled before the AVD it started is shut down.
 
 The reusable platform-only base lives in
 [`instrumentation/com/hezric/sill/UiGeometry.java`](../instrumentation/com/hezric/sill/UiGeometry.java)

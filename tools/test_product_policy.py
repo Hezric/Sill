@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -157,6 +158,21 @@ class SharedAndroidPolicy(TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf8", newline="\n")
             subprocess.run(["git", "-C", str(root), "add", *files.keys()], check=True)
+
+    def test_emulator_name_matches_project(self):
+        raw = json.loads((Path(__file__).resolve().parents[1] / "qa/emulator.json")
+                         .read_text(encoding="utf8"))
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / "Demo"
+            spec = root / "qa/emulator.json"
+            spec.parent.mkdir(parents=True)
+            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
+            policy.sources(root, files=["qa/emulator.json"])
+            for bad in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
+                with self.subTest(bad=bad):
+                    spec.write_text(json.dumps(raw | {"name": bad}), encoding="utf8")
+                    with self.assertRaisesRegex(SystemExit, "emulator-name"):
+                        policy.sources(root, files=["qa/emulator.json"])
 
     def test_readme_hides_maintainer_signing_details(self):
         for text in (
