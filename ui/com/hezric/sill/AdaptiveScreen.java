@@ -136,10 +136,25 @@ public final class AdaptiveScreen extends LinearLayout {
 
     static Dialog makeSheet(LinearLayout sheet, CharSequence title, CharSequence closeLabel) {
         Context c = sheet.getContext();
-        Dialog dialog = new Dialog(c, android.R.style.Theme_Material_NoActionBar);
+        Dialog dialog = new Dialog(c, android.R.style.Theme_Material_NoActionBar) {
+            @Override public void cancel() {
+                slideOut(sheet, super::cancel);
+            }
+        };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         configureSheet(dialog, sheet, title, closeLabel);
         return dialog;
+    }
+
+    static void slideOut(View sheet, Runnable finish) {
+        if (!sheet.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+            finish.run();
+            return;
+        }
+        View card = (View) sheet.getParent();
+        card.animate().translationY(card.getHeight()).setDuration(210)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                .withEndAction(finish).start();
     }
 
     @SuppressWarnings("deprecation") // API 31–34 need explicit transparent bars.
@@ -164,7 +179,7 @@ public final class AdaptiveScreen extends LinearLayout {
         close.setBackground(Expressive.circleRipple(c, 0, 8));
         close.setPadding(0, 0, 0, 0);
         header.addView(close, target, target);
-        close.setOnClickListener(v -> dialog.dismiss());
+        close.setOnClickListener(v -> slideOut(sheet, dialog::dismiss));
         sheet.addView(header, MATCH_PARENT, WRAP_CONTENT);
         ScrollView content = scroll(sheet);
         content.setFillViewport(false);
@@ -173,6 +188,27 @@ public final class AdaptiveScreen extends LinearLayout {
         background.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         background.setColor(Expressive.color(c, R.color.sill_low));
         content.setBackground(background);
+        // Move the painted card and its children together from the first frame.
+        content.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View card) {
+                card.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        card.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            card.setTranslationY(card.getHeight());
+                            card.animate().translationY(0).setDuration(330)
+                                    .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                        }
+                        return true;
+                    }
+                });
+            }
+
+            @Override public void onViewDetachedFromWindow(View card) {
+                card.animate().cancel();
+                card.setTranslationY(0);
+            }
+        });
         content.setClipToOutline(true);
         LinearLayout backdrop = new LinearLayout(c) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -197,6 +233,7 @@ public final class AdaptiveScreen extends LinearLayout {
         });
         dialog.setContentView(backdrop);
         Window window = dialog.getWindow();
+        window.setWindowAnimations(0);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.getDecorView().setPadding(0, 0, 0, 0);
         window.setLayout(MATCH_PARENT, MATCH_PARENT);
@@ -250,9 +287,6 @@ public final class AdaptiveScreen extends LinearLayout {
             dialog.show();
             preferFastMode(dialog.getWindow(), getDisplay());
             rotateGear(60);
-            if (!ValueAnimator.areAnimatorsEnabled()) return;
-            sheet.setTranslationY(Expressive.dp(getContext(), 96));
-            sheet.animate().translationY(0).setDuration(400).setInterpolator(Expressive.SPRING).start();
         }
     }
 

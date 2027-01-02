@@ -9,6 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import product_policy as policy
+import release_version as release
 
 
 @contextmanager
@@ -19,6 +20,34 @@ def inside(root):
         yield
     finally:
         os.chdir(previous)
+
+
+class ReleaseVersion(TestCase):
+    def test_one_increment_per_release(self):
+        for base, messages, expected in (
+            ("0.2.0", ["fix(ui)!: change API", "feat(ui): add rows"], "0.3.0"),
+            ("0.2.4", ["feat(ui): add rows"], "0.3.0"),
+            ("0.2.4", ["fix(ui): repair rows", "perf(ui): cache"], "0.2.5"),
+            ("1.2.3", ["fix(ui)!: change API"], "2.0.0"),
+            ("1.2.3", ["refactor(ui): change\n\nBREAKING CHANGE: remove API"], "2.0.0"),
+            ("1.2.3", ["feat(ui): add rows"], "1.3.0"),
+        ):
+            self.assertEqual(release.next_version(base, messages), expected)
+        for messages in ([], ["docs(ui): explain"], ["fix(ci): test"]):
+            with self.assertRaises(SystemExit):
+                release.next_version("0.2.0", messages)
+
+    def test_consistent_but_wrong_versions(self):
+        for bad in ("1.0.0", "0.4.0", "0.2.0", "0.1.9", "0.3.1"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                release.check_candidate("0.2.0", ["feat(ui): add rows"], bad, bad, "v" + bad)
+        for metadata in (("0.3.0", "0.2.0", "v0.3.0"), ("0.3.0", "0.3.0", "v0.4.0")):
+            with self.assertRaises(SystemExit):
+                release.check_candidate("0.2.0", ["feat(ui): add rows"], *metadata)
+
+    def test_missing_base_blocks_release(self):
+        with patch.object(release, "git", return_value=""), self.assertRaises(SystemExit):
+            release.check_release("v0.3.0")
 
 
 class SourcePolicy(TestCase):
@@ -159,43 +188,21 @@ class SharedAndroidPolicy(TestCase):
                 target.write_text(text, encoding="utf8", newline="\n")
             subprocess.run(["git", "-C", str(root), "add", *files.keys()], check=True)
 
-    def test_emulator_name_uses_canonical_project_identity(self):
+    def test_standalone_emulator_spec(self):
         raw = json.loads((Path(__file__).resolve().parents[1] / "qa/emulator.json")
                          .read_text(encoding="utf8"))
         with TemporaryDirectory() as folder:
             root = Path(folder) / "feature-one"
             spec = root / "qa/emulator.json"
             spec.parent.mkdir(parents=True)
-            declaration = root / "qa/project-name"
-            declaration.write_text("Demo\n", encoding="utf8")
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            policy.sources(root, files=["qa/emulator.json"])
-            spec.write_text(json.dumps(raw | {"name": "feature-one"}), encoding="utf8")
+            for name in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
+                spec.write_text(json.dumps(raw | {"name": name}), encoding="utf8")
+                policy.sources(root)
+                with self.assertRaisesRegex(SystemExit, "emulator-name"):
+                    policy.sources(root, expected_name="Demo")
+            spec.write_text(json.dumps(raw | {"name": "../Demo"}), encoding="utf8")
             with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            for bad in ("DemoQA", "DemoUI", "Demo_UI", "Demo-Fold7"):
-                with self.subTest(bad=bad):
-                    spec.write_text(json.dumps(raw | {"name": bad}), encoding="utf8")
-                    with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                        policy.sources(root, files=["qa/emulator.json"])
-            declaration.unlink()
-            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-            subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
-                            "https://example.test/Demo.git"], check=True)
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            policy.sources(root, files=["qa/emulator.json"])
-            spec.write_text(json.dumps(raw | {"name": "feature-one"}), encoding="utf8")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            declaration.write_text("Other\n", encoding="utf8")
-            spec.write_text(json.dumps(raw | {"name": "Demo"}), encoding="utf8")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            declaration.unlink()
-            shutil.rmtree(root / ".git")
-            with self.assertRaisesRegex(SystemExit, "emulator-name"):
-                policy.sources(root, files=["qa/emulator.json"])
-            policy.sources(root, files=["qa/emulator.json"], expected_name="Demo")
+                policy.sources(root)
 
     def test_readme_hides_maintainer_signing_details(self):
         for text in (

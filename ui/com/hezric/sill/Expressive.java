@@ -498,6 +498,11 @@ public final class Expressive {
 
     private static final class AboutDialog extends AlertDialog {
         Button repositoryButton;
+        LinearLayout sheet;
+
+        @Override public void cancel() {
+            AdaptiveScreen.slideOut(sheet, super::cancel);
+        }
 
         AboutDialog(Context c) {
             super(c, android.R.style.Theme_Material_NoActionBar);
@@ -524,7 +529,10 @@ public final class Expressive {
         sheet.setOrientation(LinearLayout.VERTICAL);
         Dialog dialog = legacy;
         if (legacy == null) dialog = AdaptiveScreen.makeSheet(sheet, null, close);
-        else AdaptiveScreen.configureSheet(legacy, sheet, null, close);
+        else {
+            legacy.sheet = sheet;
+            AdaptiveScreen.configureSheet(legacy, sheet, null, close);
+        }
 
         int gap = dp(c, 20), small = dp(c, 8);
         LinearLayout body = row(sheet);
@@ -676,12 +684,31 @@ public final class Expressive {
         /** Bind restored state without reporting a user change. */
         public void setValue(int next) {
             ControlRules.validate(min, max, next);
+            setEditable(true);
             value = next;
             number.setText(Integer.toString(next));
             minus.setEnabled(next > min);
             plus.setEnabled(next < max);
             minus.setAlpha(next > min ? 1f : .35f);
             plus.setAlpha(next < max ? 1f : .35f);
+        }
+
+        /** Show an external value or placeholder without changing the editable range or value. */
+        public void setReadOnlyValue(CharSequence display) {
+            setEditable(false);
+            number.setText(display);
+            minus.setEnabled(false);
+            plus.setEnabled(false);
+            minus.setAlpha(.35f);
+            plus.setAlpha(.35f);
+        }
+
+        private void setEditable(boolean editable) {
+            setEnabled(editable);
+            getChildAt(0).setEnabled(editable);
+            number.setEnabled(editable);
+            getChildAt(0).setAlpha(editable ? 1f : .55f);
+            number.setAlpha(editable ? 1f : .55f);
         }
     }
 

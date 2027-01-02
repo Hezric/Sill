@@ -36,6 +36,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/tags/$(git rev-parse "$RELEASE_TAG")" --jq '.verification.verified' | grep -qx true
           test "$(git rev-parse "$RELEASE_TAG^{}")" = "$(git rev-parse HEAD)"
           git merge-base --is-ancestor HEAD origin/main
+          python3 -B tools/release_version.py
           python3 - <<'PY'
           import json, os, pathlib, tomllib
           fields = json.loads(os.environ['VERSION_FIELDS'])

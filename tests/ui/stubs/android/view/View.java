@@ -46,6 +46,9 @@ public class View {
     public CharSequence contentDescription;
     public OnApplyWindowInsetsListener insetsListener;
     public ViewGroup parent;
+    public interface OnAttachStateChangeListener { void onViewAttachedToWindow(View v); void onViewDetachedFromWindow(View v); }
+    public boolean isLaidOut() { return false; }
+    public void addOnAttachStateChangeListener(OnAttachStateChangeListener listener) {}
     public int attachCount;
     public ViewGroup.LayoutParams layoutParams;
 

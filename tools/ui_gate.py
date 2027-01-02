@@ -1080,7 +1080,7 @@ def run_gate_inner(args, scenario, report, out_dir):
         installed = []
         primary_error = None
         cleanup_errors = []
-        expected_name = emu.canonical_project_name(args.spec, getattr(args, "expected_name", None))
+        expected_name = getattr(args, "expected_name", None)
         android_home = work / "android-home"
         avd_home = android_home / "avd"
         avd_home.mkdir(parents=True)
@@ -1090,6 +1090,7 @@ def run_gate_inner(args, scenario, report, out_dir):
         gate_env["ANDROID_USER_HOME"] = str(android_home)
         try:
             raw_spec = load_spec(args.spec, expected_name)
+            expected_name = raw_spec["name"]
             spec = derived_spec(raw_spec, expected_name)
             cells = cell_specs(spec)
             report["spec"] = {

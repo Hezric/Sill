@@ -7,6 +7,7 @@ public class Window {
     public Window(android.content.Context c) { decor = new View(c); }
     public View getDecorView() { return decor; }
     public void setBackgroundDrawable(android.graphics.drawable.Drawable d) {}
+    public void setWindowAnimations(int animations) {}
     public void setLayout(int w, int h) { width = w; height = h; }
     public void addFlags(int flags) {}
     public void setDimAmount(float amount) {}

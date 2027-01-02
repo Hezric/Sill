@@ -49,9 +49,10 @@ Read isSplit() after layout. At 600dp the window divides into equal panes. In wi
 Activity-backed shells request the fastest same-resolution mode on attachment
 or resize. An absent display leaves the window unchanged. settingsAction()
 pairs a compact gear with a wide heading. openPanel() presents an independent
-scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp close glyph in a 48 dp target with a transparent resting state; press or focus reveals only a 32 dp circular ripple.
+scrolling sheet. Expressive.tile() exposes selection without changing text metrics. Pass animate only for tiles changing selection. With motion enabled, colors and corners transition over 280 ms. Sheet headers use a 20 dp downward chevron in a 48 dp target with a transparent resting state; press or focus reveals only a 32 dp circular ripple.
 All sheets, including About, fill the window width below 600dp. At 600dp
 and above they occupy the trailing half (right in LTR, left in RTL).
+Animate the entire rounded scroll container, including its header, from the bottom on entry and back down on user dismissal. Skip motion when animators are disabled.
 Tap the dimmed backdrop or the close control to dismiss a sheet.
 Sheets extend to the bottom of the window. The scrolling surface reserves
 the bottom bar inset or 16dp inside its square base, whichever is larger.
@@ -108,7 +109,10 @@ context for all dialogs. The host owns localized copy and permission requests.
 stepperRow() uses the same bounds as stepper() with two 32dp circles in 48dp targets
 and a tabular value. The first and last flags select group corners. A tap
 reports one step, with each action disabled at its limit. Call setValue()
-to restore state silently. [SettingsViewsTest](../../tests/ui/SettingsViewsTest.java)
+to restore editable state silently. Use setReadOnlyValue(text) to show a sample
+or placeholder in the same row. It dims the label and value, disables both
+buttons and leaves the editable bounds and callbacks untouched.
+[SettingsViewsTest](../../tests/ui/SettingsViewsTest.java)
 checks the rows, callbacks, bounds and dialog actions.
 
 ### UI geometry gate
@@ -129,14 +133,9 @@ the requested output directory outside Git. The delivered app APK receives
 no probe code or extra permission, and its original bytes stay unchanged.
 
 Software-only CI uses `--allow-software-gpu` with the same
-`qa/emulator.json` profile. The declarative AVD `name` must exactly match the
-canonical project name; suffix variants such as `QA`, `UI`, `_UI`, or
-`-Fold*` fail closed in the emulator validator and in
-`product_policy.py --sources`. Project name resolution is shared by
-`product_policy.py`, `check.py`, `emulator.py`, and `ui_gate.py`: explicit
-`--expected-name` wins, then the tracked `qa/project-name` declaration, then
-the Git `origin` URL repository name; conflicting sources fail closed and
-the checkout directory or branch name is never used.
+`qa/emulator.json` profile. An AVD identifier is independent of the
+checkout. The runner pins the validated identifier for the entire run,
+including cleanup. An explicit `--expected-name` must match the spec.
 
 The runner gives `emulator.py`, `avdmanager`, and the emulator an isolated
 temporary `ANDROID_AVD_HOME` (with matching user and emulator homes), never
