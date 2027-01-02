@@ -684,12 +684,31 @@ public final class Expressive {
         /** Bind restored state without reporting a user change. */
         public void setValue(int next) {
             ControlRules.validate(min, max, next);
+            setEditable(true);
             value = next;
             number.setText(Integer.toString(next));
             minus.setEnabled(next > min);
             plus.setEnabled(next < max);
             minus.setAlpha(next > min ? 1f : .35f);
             plus.setAlpha(next < max ? 1f : .35f);
+        }
+
+        /** Show an external value or placeholder without changing the editable range or value. */
+        public void setReadOnlyValue(CharSequence display) {
+            setEditable(false);
+            number.setText(display);
+            minus.setEnabled(false);
+            plus.setEnabled(false);
+            minus.setAlpha(.35f);
+            plus.setAlpha(.35f);
+        }
+
+        private void setEditable(boolean editable) {
+            setEnabled(editable);
+            getChildAt(0).setEnabled(editable);
+            number.setEnabled(editable);
+            getChildAt(0).setAlpha(editable ? 1f : .55f);
+            number.setAlpha(editable ? 1f : .55f);
         }
     }
 

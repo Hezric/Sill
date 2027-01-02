@@ -230,6 +230,17 @@ public final class SettingsViewsTest {
         row.setValue(1);
         reject(() -> row.setValue(4));
         assert !minus.enabled && value.text.equals("1") && events.equals(List.of(2, 3, 2));
+        for (String sample : List.of("—", "12")) {
+            row.setReadOnlyValue(sample);
+            assert !row.isEnabled() && !minus.enabled && !plus.enabled && value.text.equals(sample);
+            minus.click.onClick(minus);
+            plus.click.onClick(plus);
+            assert value.text.equals(sample) && events.equals(List.of(2, 3, 2));
+        }
+        row.setValue(2);
+        assert row.isEnabled() && minus.enabled && plus.enabled && value.text.equals("2");
+        plus.click.onClick(plus);
+        assert value.text.equals("3") && events.equals(List.of(2, 3, 2, 3));
         System.out.println("Settings views passed");
     }
 }
