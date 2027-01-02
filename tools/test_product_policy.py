@@ -9,6 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import product_policy as policy
+import release_version as release
 
 
 @contextmanager
@@ -19,6 +20,34 @@ def inside(root):
         yield
     finally:
         os.chdir(previous)
+
+
+class ReleaseVersion(TestCase):
+    def test_one_increment_per_release(self):
+        for base, messages, expected in (
+            ("0.2.0", ["fix(ui)!: change API", "feat(ui): add rows"], "0.3.0"),
+            ("0.2.4", ["feat(ui): add rows"], "0.3.0"),
+            ("0.2.4", ["fix(ui): repair rows", "perf(ui): cache"], "0.2.5"),
+            ("1.2.3", ["fix(ui)!: change API"], "2.0.0"),
+            ("1.2.3", ["refactor(ui): change\n\nBREAKING CHANGE: remove API"], "2.0.0"),
+            ("1.2.3", ["feat(ui): add rows"], "1.3.0"),
+        ):
+            self.assertEqual(release.next_version(base, messages), expected)
+        for messages in ([], ["docs(ui): explain"], ["fix(ci): test"]):
+            with self.assertRaises(SystemExit):
+                release.next_version("0.2.0", messages)
+
+    def test_consistent_but_wrong_versions(self):
+        for bad in ("1.0.0", "0.4.0", "0.2.0", "0.1.9", "0.3.1"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                release.check_candidate("0.2.0", ["feat(ui): add rows"], bad, bad, "v" + bad)
+        for metadata in (("0.3.0", "0.2.0", "v0.3.0"), ("0.3.0", "0.3.0", "v0.4.0")):
+            with self.assertRaises(SystemExit):
+                release.check_candidate("0.2.0", ["feat(ui): add rows"], *metadata)
+
+    def test_missing_base_blocks_release(self):
+        with patch.object(release, "git", return_value=""), self.assertRaises(SystemExit):
+            release.check_release("v0.3.0")
 
 
 class SourcePolicy(TestCase):
