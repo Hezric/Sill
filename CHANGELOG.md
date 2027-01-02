@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.0.0]
+## [0.3.0]
 
-Settings sheets now slide as one card, and steppers can show a reading without moving their controls. The foldable test runner checks both screen sizes in light and dark themes. When upgrading, remove the signature and traits arguments from `aboutSheet` and pass the repository URL immediately after the icon resource.
+Settings sheets now slide as one card, and steppers can show a reading without moving their controls. The foldable test runner checks both screen sizes in light and dark themes. If you adopted the earlier development signature, remove the signature and traits arguments from `aboutSheet` and pass the repository URL immediately after the icon resource.
 
 ### Features
 
